@@ -8,14 +8,29 @@ import {
 export class MediaPool {
   private videos = new Map<string, HTMLVideoElement>();
   private images = new Map<string, HTMLImageElement>();
+  private thumbnails = new Map<string, HTMLImageElement>();
+  private lastFrames = new Map<string, HTMLCanvasElement>();
+  private onReadyCallback: (() => void) | null = null;
+
+  setOnReady(cb: (() => void) | null) {
+    this.onReadyCallback = cb;
+  }
+
+  private notifyReady = () => {
+    if (this.onReadyCallback) this.onReadyCallback();
+  };
 
   syncAssets(assets: MediaAsset[]) {
     const validIds = new Set(assets.map((a) => a.id));
     for (const [id, vid] of this.videos.entries()) {
       if (!validIds.has(id)) {
+        vid.removeEventListener('loadeddata', this.notifyReady);
+        vid.removeEventListener('seeked', this.notifyReady);
         vid.pause();
         vid.src = '';
         this.videos.delete(id);
+        this.lastFrames.delete(id);
+        this.thumbnails.delete(id);
       }
     }
     for (const [id] of this.images.entries()) {
@@ -33,9 +48,20 @@ export class MediaPool {
         video.playsInline = true;
         video.preload = 'auto';
         video.crossOrigin = 'anonymous';
+        video.addEventListener('loadeddata', this.notifyReady);
+        video.addEventListener('seeked', this.notifyReady);
+        video.load();
         this.videos.set(asset.id, video);
+
+        if (asset.thumbnailUrl) {
+          const thumb = new Image();
+          thumb.onload = this.notifyReady;
+          thumb.src = asset.thumbnailUrl;
+          this.thumbnails.set(asset.id, thumb);
+        }
       } else if (asset.type === 'image' && !this.images.has(asset.id)) {
         const img = new Image();
+        img.onload = this.notifyReady;
         img.src = asset.objectUrl;
         this.images.set(asset.id, img);
       }
@@ -50,10 +76,42 @@ export class MediaPool {
     return this.images.get(mediaId);
   }
 
+  getThumbnail(mediaId: string): HTMLImageElement | undefined {
+    return this.thumbnails.get(mediaId);
+  }
+
+  cacheVideoFrame(mediaId: string, video: HTMLVideoElement) {
+    if (video.readyState < 2 || video.seeking || video.videoWidth <= 0 || video.videoHeight <= 0) {
+      return;
+    }
+    let cache = this.lastFrames.get(mediaId);
+    if (!cache) {
+      cache = document.createElement('canvas');
+      this.lastFrames.set(mediaId, cache);
+    }
+    if (cache.width !== video.videoWidth || cache.height !== video.videoHeight) {
+      cache.width = video.videoWidth;
+      cache.height = video.videoHeight;
+    }
+    const cctx = cache.getContext('2d');
+    if (cctx) {
+      cctx.drawImage(video, 0, 0, cache.width, cache.height);
+    }
+  }
+
+  getCachedFrame(mediaId: string): HTMLCanvasElement | undefined {
+    const cache = this.lastFrames.get(mediaId);
+    if (cache && cache.width > 0 && cache.height > 0) return cache;
+    return undefined;
+  }
+
   async seekVideo(mediaId: string, targetTime: number): Promise<HTMLVideoElement | undefined> {
     const video = this.videos.get(mediaId);
     if (!video) return undefined;
-    const clamped = Math.max(0, Math.min(targetTime, Number.isFinite(video.duration) ? video.duration - 0.01 : targetTime));
+    const clamped = Math.max(
+      0,
+      Math.min(targetTime, Number.isFinite(video.duration) ? Math.max(0, video.duration - 0.01) : targetTime)
+    );
 
     if (video.readyState < 2) {
       await new Promise<void>((resolve) => {
@@ -87,7 +145,16 @@ export class MediaPool {
         }
       });
     }
+    this.cacheVideoFrame(mediaId, video);
     return video;
+  }
+
+  pauseInactive(activeMediaIds: Set<string>) {
+    for (const [id, v] of this.videos.entries()) {
+      if (!activeMediaIds.has(id) && !v.paused) {
+        v.pause();
+      }
+    }
   }
 
   pauseAll() {
@@ -144,6 +211,7 @@ export function renderFrameToCanvas(
   ctx.fillRect(0, 0, width, height);
 
   const orderedTracks = [...project.tracks].reverse();
+  const activeVideoMediaIds = new Set<string>();
 
   for (const track of orderedTracks) {
     if (track.hidden || track.type === 'audio') continue;
@@ -189,37 +257,62 @@ export function renderFrameToCanvas(
       let drawH = height * effScale;
 
       if (clip.type === 'video' && clip.mediaId) {
+        activeVideoMediaIds.add(clip.mediaId);
         const video = mediaPool.getVideo(clip.mediaId);
-        if (video && video.readyState >= 2) {
-          const vw = video.videoWidth || project.width;
-          const vh = video.videoHeight || project.height;
-          const fit = Math.min(width / vw, height / vh);
-          drawW = vw * fit * effScale;
-          drawH = vh * fit * effScale;
-          ctx.drawImage(video, -drawW / 2, -drawH / 2, drawW, drawH);
+        const desired = clip.sourceStart + localTime * clip.speed;
 
-          const desired = clip.sourceStart + localTime * clip.speed;
+        if (video) {
+          const maxDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration - 0.01 : desired;
+          const clampedDesired = Math.max(0, Math.min(desired, maxDur));
+
           if (!options?.isPlaying) {
-            if (Math.abs(video.currentTime - desired) > 0.04) {
+            if (!video.paused) video.pause();
+            if (!video.seeking && Math.abs(video.currentTime - clampedDesired) > 0.04) {
               try {
-                video.currentTime = Math.max(0, Math.min(desired, video.duration || desired));
+                video.currentTime = clampedDesired;
               } catch {
-                // ignore
+                // ignore seek errors while loading
               }
             }
           } else {
-            if (video.playbackRate !== clip.speed) {
+            if (Math.abs(video.playbackRate - clip.speed) > 0.01) {
               video.playbackRate = clip.speed;
             }
-            if (Math.abs(video.currentTime - desired) > 0.25) {
+            if (!video.seeking && Math.abs(video.currentTime - clampedDesired) > 0.45) {
               try {
-                video.currentTime = Math.max(0, Math.min(desired, video.duration || desired));
+                video.currentTime = clampedDesired;
               } catch {
                 // ignore
               }
             }
-            if (video.paused) {
+            if (video.paused && !video.seeking && video.readyState >= 2) {
               video.play().catch(() => {});
+            }
+          }
+
+          if (video.readyState >= 2 && !video.seeking && video.videoWidth > 0) {
+            const vw = video.videoWidth;
+            const vh = video.videoHeight;
+            const fit = Math.min(width / vw, height / vh);
+            drawW = vw * fit * effScale;
+            drawH = vh * fit * effScale;
+            ctx.drawImage(video, -drawW / 2, -drawH / 2, drawW, drawH);
+            mediaPool.cacheVideoFrame(clip.mediaId, video);
+          } else {
+            const cached = mediaPool.getCachedFrame(clip.mediaId);
+            if (cached) {
+              const fit = Math.min(width / cached.width, height / cached.height);
+              drawW = cached.width * fit * effScale;
+              drawH = cached.height * fit * effScale;
+              ctx.drawImage(cached, -drawW / 2, -drawH / 2, drawW, drawH);
+            } else {
+              const thumb = mediaPool.getThumbnail(clip.mediaId);
+              if (thumb && thumb.complete && thumb.naturalWidth > 0) {
+                const fit = Math.min(width / thumb.naturalWidth, height / thumb.naturalHeight);
+                drawW = thumb.naturalWidth * fit * effScale;
+                drawH = thumb.naturalHeight * fit * effScale;
+                ctx.drawImage(thumb, -drawW / 2, -drawH / 2, drawW, drawH);
+              }
             }
           }
         }
@@ -360,6 +453,10 @@ export function renderFrameToCanvas(
 
       ctx.restore();
     }
+  }
+
+  if (options?.isPlaying) {
+    mediaPool.pauseInactive(activeVideoMediaIds);
   }
 
   ctx.restore();

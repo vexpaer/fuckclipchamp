@@ -50,8 +50,18 @@ export const PreviewStage: React.FC = () => {
     origX: number;
     origY: number;
   } | null>(null);
+  const [mediaVersion, setMediaVersion] = useState(0);
 
   const totalDuration = Math.max(getProjectDuration(project.clips), 0);
+
+  useEffect(() => {
+    mediaPoolRef.current.setOnReady(() => {
+      if (!useEditorStore.getState().isPlaying) {
+        setMediaVersion((v) => v + 1);
+      }
+    });
+    return () => mediaPoolRef.current.setOnReady(null);
+  }, []);
 
   useEffect(() => {
     mediaPoolRef.current.syncAssets(mediaAssets);
@@ -122,7 +132,7 @@ export const PreviewStage: React.FC = () => {
       outBounds: bounds,
     });
     boundsRef.current = bounds;
-  }, [project, currentTime, selectedClipId, isPlaying, mediaAssets]);
+  }, [project, currentTime, selectedClipId, isPlaying, mediaAssets, mediaVersion]);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;

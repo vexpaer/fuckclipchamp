@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   Eye,
@@ -74,8 +74,48 @@ export const Timeline: React.FC = () => {
   } = useEditorStore();
 
   const t = translations[locale];
+  const timelineSectionRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [dragState, setDragState] = useState<DragMode | null>(null);
+
+  // Intercept Ctrl/Cmd + Mouse Wheel globally to zoom timeline tracks (leaving Ctrl +/- for browser UI zoom)
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+
+      const state = useEditorStore.getState();
+      const oldZoom = state.zoom;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      const nextZoom = Math.max(20, Math.min(240, Math.round(oldZoom * factor)));
+      if (nextZoom === oldZoom) return;
+
+      const scroller = scrollRef.current;
+      if (scroller) {
+        const rect = scroller.getBoundingClientRect();
+        const insideTimeline =
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom;
+        const anchorX = insideTimeline
+          ? Math.max(0, e.clientX - rect.left)
+          : Math.max(0, state.currentTime * oldZoom - scroller.scrollLeft);
+        const anchorTime = insideTimeline
+          ? (scroller.scrollLeft + anchorX) / oldZoom
+          : state.currentTime;
+        state.setZoom(nextZoom);
+        requestAnimationFrame(() => {
+          scroller.scrollLeft = Math.max(0, anchorTime * nextZoom - anchorX);
+        });
+      } else {
+        state.setZoom(nextZoom);
+      }
+    };
+
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, []);
   const [scrubbing, setScrubbing] = useState(false);
 
   const assetMap = useMemo(
@@ -230,7 +270,7 @@ export const Timeline: React.FC = () => {
   };
 
   return (
-    <section className="h-72 bg-studio-surface border-t border-studio-border flex flex-col shrink-0 select-none">
+    <section ref={timelineSectionRef} className="h-72 bg-studio-surface border-t border-studio-border flex flex-col shrink-0 select-none">
       <div className="h-10 px-3 border-b border-studio-border flex items-center justify-between gap-2 bg-studio-panel/60">
         <div className="flex items-center gap-1.5">
           <button
