@@ -58,3 +58,13 @@ describe('useEditorStore', () => {
     expect(useEditorStore.getState().project.clips.filter((c) => c.type === 'subtitle')).toHaveLength(2);
   });
 });
+
+describe('locale switching', () => {
+  it('toggles between zh and en locales', () => {
+    const initial = useEditorStore.getState().locale;
+    useEditorStore.getState().toggleLocale();
+    expect(useEditorStore.getState().locale).toBe(initial === 'zh' ? 'en' : 'zh');
+    useEditorStore.getState().toggleLocale();
+    expect(useEditorStore.getState().locale).toBe(initial);
+  });
+});

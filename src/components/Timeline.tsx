@@ -18,6 +18,7 @@ import {
 import { Clip, Track } from '../types/editor';
 import { useEditorStore } from '../store/useEditorStore';
 import { formatDuration, getProjectDuration, snapTime } from '../utils/timeline';
+import { translations } from '../i18n/translations';
 
 type DragMode =
   | {
@@ -45,6 +46,7 @@ type DragMode =
 
 export const Timeline: React.FC = () => {
   const {
+    locale,
     project,
     mediaAssets,
     selectedClipId,
@@ -71,6 +73,7 @@ export const Timeline: React.FC = () => {
     importFiles,
   } = useEditorStore();
 
+  const t = translations[locale];
   const scrollRef = useRef<HTMLDivElement>(null);
   const [dragState, setDragState] = useState<DragMode | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
@@ -85,8 +88,8 @@ export const Timeline: React.FC = () => {
 
   const tickStep = zoom >= 120 ? 1 : zoom >= 60 ? 2 : zoom >= 32 ? 5 : 10;
   const ticks: number[] = [];
-  for (let t = 0; t <= totalDuration; t += tickStep) {
-    ticks.push(t);
+  for (let sec = 0; sec <= totalDuration; sec += tickStep) {
+    ticks.push(sec);
   }
 
   const getSnapPoints = (excludeClipId: string): number[] => {
@@ -123,7 +126,7 @@ export const Timeline: React.FC = () => {
 
   const startClipDrag = (e: React.PointerEvent, clip: Clip, mode: 'move' | 'trim-left' | 'trim-right') => {
     e.stopPropagation();
-    const track = project.tracks.find((t) => t.id === clip.trackId);
+    const track = project.tracks.find((tr) => tr.id === clip.trackId);
     if (track?.locked) return;
 
     selectClip(clip.id);
@@ -176,7 +179,7 @@ export const Timeline: React.FC = () => {
       const trackDelta = Math.round(dy / 56);
       let nextTrackId = dragState.origTrackId;
       if (trackDelta !== 0) {
-        const origIdx = project.tracks.findIndex((t) => t.id === dragState.origTrackId);
+        const origIdx = project.tracks.findIndex((tr) => tr.id === dragState.origTrackId);
         const targetIdx = Math.max(0, Math.min(project.tracks.length - 1, origIdx + trackDelta));
         const candidateTrack = project.tracks[targetIdx];
         if (candidateTrack && !candidateTrack.locked) {
@@ -233,17 +236,17 @@ export const Timeline: React.FC = () => {
           <button
             onClick={splitSelectedAtPlayhead}
             className="px-2.5 py-1 rounded-md bg-studio-elevated hover:bg-studio-border text-xs text-slate-200 flex items-center gap-1.5 transition"
-            title="Split clip at playhead (S)"
+            title={t.splitTitle}
           >
             <Scissors className="w-3.5 h-3.5 text-studio-accent" />
-            <span>Split</span>
+            <span>{t.split}</span>
           </button>
 
           <button
             onClick={duplicateSelectedClip}
             disabled={!selectedClipId}
             className="p-1.5 rounded-md hover:bg-studio-elevated disabled:opacity-35 text-slate-300 transition"
-            title="Duplicate clip (Ctrl+D)"
+            title={t.duplicateTitle}
           >
             <Copy className="w-3.5 h-3.5" />
           </button>
@@ -252,7 +255,7 @@ export const Timeline: React.FC = () => {
             onClick={deleteSelectedClip}
             disabled={!selectedClipId}
             className="p-1.5 rounded-md hover:bg-rose-500/20 hover:text-rose-400 disabled:opacity-35 text-slate-300 transition"
-            title="Delete selected clip (Delete)"
+            title={t.deleteTitle}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -266,10 +269,10 @@ export const Timeline: React.FC = () => {
                 ? 'bg-studio-accent/20 border-studio-accent/50 text-studio-accent'
                 : 'bg-transparent border-transparent text-slate-400 hover:text-slate-200'
             }`}
-            title="Toggle magnetic snapping"
+            title={t.snapTitle}
           >
             <Magnet className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Snap</span>
+            <span className="hidden sm:inline">{t.snap}</span>
           </button>
 
           <div className="w-px h-4 bg-studio-border mx-1" />
@@ -277,23 +280,20 @@ export const Timeline: React.FC = () => {
           <button
             onClick={() => addTrack('video')}
             className="px-2 py-1 rounded hover:bg-studio-elevated text-[11px] text-slate-300 flex items-center gap-1"
-            title="Add Video/PiP track"
           >
-            <Plus className="w-3 h-3 text-indigo-400" /> Video
+            <Plus className="w-3 h-3 text-indigo-400" /> {t.addVideo}
           </button>
           <button
             onClick={() => addTrack('overlay')}
             className="px-2 py-1 rounded hover:bg-studio-elevated text-[11px] text-slate-300 flex items-center gap-1"
-            title="Add Text/Overlay track"
           >
-            <Plus className="w-3 h-3 text-purple-400" /> Overlay
+            <Plus className="w-3 h-3 text-purple-400" /> {t.addOverlay}
           </button>
           <button
             onClick={() => addTrack('audio')}
             className="px-2 py-1 rounded hover:bg-studio-elevated text-[11px] text-slate-300 flex items-center gap-1"
-            title="Add Audio track"
           >
-            <Plus className="w-3 h-3 text-emerald-400" /> Audio
+            <Plus className="w-3 h-3 text-emerald-400" /> {t.addAudio}
           </button>
         </div>
 
@@ -301,7 +301,6 @@ export const Timeline: React.FC = () => {
           <button
             onClick={() => setZoom(zoom - 16)}
             className="p-1 rounded hover:bg-studio-elevated text-slate-400 hover:text-white"
-            title="Zoom out"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
@@ -317,7 +316,6 @@ export const Timeline: React.FC = () => {
           <button
             onClick={() => setZoom(zoom + 16)}
             className="p-1 rounded hover:bg-studio-elevated text-slate-400 hover:text-white"
-            title="Zoom in"
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
@@ -327,7 +325,7 @@ export const Timeline: React.FC = () => {
       <div className="flex-1 flex overflow-hidden">
         <div className="w-44 shrink-0 border-r border-studio-border bg-studio-bg flex flex-col overflow-hidden">
           <div className="h-7 border-b border-studio-border px-3 flex items-center text-[10px] uppercase tracking-wider text-slate-500">
-            Tracks ({project.tracks.length})
+            {t.tracksCount(project.tracks.length)}
           </div>
           <div className="flex-1 overflow-y-auto">
             {project.tracks.map((track) => (
@@ -351,7 +349,6 @@ export const Timeline: React.FC = () => {
                       className={`p-1 rounded hover:bg-studio-elevated ${
                         track.hidden ? 'text-rose-400' : 'text-slate-400'
                       }`}
-                      title={track.hidden ? 'Show track' : 'Hide track'}
                     >
                       {track.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                     </button>
@@ -362,7 +359,6 @@ export const Timeline: React.FC = () => {
                       className={`p-1 rounded hover:bg-studio-elevated ${
                         track.muted ? 'text-rose-400' : 'text-slate-400'
                       }`}
-                      title={track.muted ? 'Unmute track' : 'Mute track'}
                     >
                       {track.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
                     </button>
@@ -372,7 +368,6 @@ export const Timeline: React.FC = () => {
                     className={`p-1 rounded hover:bg-studio-elevated ${
                       track.locked ? 'text-amber-400' : 'text-slate-500'
                     }`}
-                    title={track.locked ? 'Unlock track' : 'Lock track'}
                   >
                     {track.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
                   </button>
@@ -380,7 +375,6 @@ export const Timeline: React.FC = () => {
                     <button
                       onClick={() => deleteTrack(track.id)}
                       className="p-1 rounded hover:bg-rose-500/20 text-slate-600 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition"
-                      title="Delete track"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -404,14 +398,14 @@ export const Timeline: React.FC = () => {
               onPointerUp={handleRulerPointerUp}
               className="h-7 border-b border-studio-border bg-studio-surface/90 sticky top-0 z-20 cursor-ew-resize"
             >
-              {ticks.map((t) => (
+              {ticks.map((sec) => (
                 <div
-                  key={t}
-                  style={{ left: t * zoom }}
+                  key={sec}
+                  style={{ left: sec * zoom }}
                   className="absolute top-0 bottom-0 border-l border-studio-border/80 pl-1 flex items-center"
                 >
                   <span className="text-[10px] font-mono text-slate-400">
-                    {formatDuration(t)}
+                    {formatDuration(sec)}
                   </span>
                 </div>
               ))}
@@ -497,20 +491,17 @@ export const Timeline: React.FC = () => {
                             key={kf.id}
                             style={{ left: `${(kf.time / Math.max(0.01, clip.duration)) * 100}%` }}
                             className="absolute bottom-1 w-2 h-2 bg-amber-400 border border-black rotate-45 -translate-x-1/2 pointer-events-none z-10"
-                            title={`Keyframe @ ${kf.time.toFixed(2)}s`}
                           />
                         ))}
 
                         <div
                           onPointerDown={(e) => startClipDrag(e, clip, 'trim-left')}
                           className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize bg-white/10 hover:bg-studio-accent/80 z-20"
-                          title="Drag to trim start"
                         />
 
                         <div
                           onPointerDown={(e) => startClipDrag(e, clip, 'trim-right')}
                           className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize bg-white/10 hover:bg-studio-accent/80 z-20"
-                          title="Drag to trim end"
                         />
                       </div>
                     );

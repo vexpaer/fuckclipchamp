@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { detectInitialLocale, Locale, persistLocale } from '../i18n/translations';
 import {
   Clip,
   DEFAULT_FILTER,
@@ -76,6 +77,8 @@ interface EditorState {
   past: Project[];
   future: Project[];
   hydrated: boolean;
+  locale: Locale;
+  toggleLocale: () => void;
 
   hydrate: () => Promise<void>;
   scheduleSave: () => void;
@@ -151,6 +154,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   past: [],
   future: [],
   hydrated: false,
+  locale: detectInitialLocale(),
+  toggleLocale: () => {
+    const next: Locale = get().locale === 'zh' ? 'en' : 'zh';
+    persistLocale(next);
+    set({ locale: next });
+  },
 
   showToast: (msg: string) => {
     set({ toastMessage: msg });

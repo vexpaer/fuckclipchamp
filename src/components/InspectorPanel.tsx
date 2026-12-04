@@ -22,11 +22,13 @@ import {
   TransitionType,
 } from '../types/editor';
 import { useEditorStore } from '../store/useEditorStore';
+import { translations } from '../i18n/translations';
 
 type InspectorTab = 'transform' | 'keyframes' | 'audio' | 'speed' | 'color' | 'transitions' | 'text';
 
 export const InspectorPanel: React.FC = () => {
   const {
+    locale,
     project,
     selectedClipId,
     updateClip,
@@ -36,6 +38,7 @@ export const InspectorPanel: React.FC = () => {
     detachAudioFromClip,
   } = useEditorStore();
 
+  const t = translations[locale];
   const [tab, setTab] = useState<InspectorTab>('transform');
   const [kfEasing, setKfEasing] = useState<EasingType>('ease-in-out');
 
@@ -45,10 +48,8 @@ export const InspectorPanel: React.FC = () => {
     return (
       <aside className="w-[304px] bg-studio-surface border-l border-studio-border p-5 flex flex-col items-center justify-center text-center shrink-0">
         <Sliders className="w-7 h-7 text-slate-600 mb-2" />
-        <div className="text-xs font-semibold text-slate-300">No Clip Selected</div>
-        <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-          Click any clip on the timeline or preview canvas to adjust PiP transform, keyframes, speed, audio, filters, transitions, or text.
-        </p>
+        <div className="text-xs font-semibold text-slate-300">{t.noClipSelected}</div>
+        <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{t.noClipSelectedDesc}</p>
       </aside>
     );
   }
@@ -58,17 +59,17 @@ export const InspectorPanel: React.FC = () => {
   const hasText = clip.type === 'text' || clip.type === 'subtitle';
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.FC<{ className?: string }>; show: boolean }> = [
-    { id: 'transform', label: 'PiP', icon: Move, show: isVisual },
-    { id: 'text', label: 'Text', icon: Type, show: hasText },
-    { id: 'keyframes', label: 'Keys', icon: Diamond, show: isVisual },
-    { id: 'audio', label: 'Audio', icon: Volume2, show: hasAudio },
-    { id: 'speed', label: 'Speed', icon: Gauge, show: true },
-    { id: 'color', label: 'Color', icon: Sliders, show: isVisual },
-    { id: 'transitions', label: 'Fade', icon: Wand2, show: isVisual },
+    { id: 'transform', label: t.inspPip, icon: Move, show: isVisual },
+    { id: 'text', label: t.inspText, icon: Type, show: hasText },
+    { id: 'keyframes', label: t.inspKeys, icon: Diamond, show: isVisual },
+    { id: 'audio', label: t.inspAudio, icon: Volume2, show: hasAudio },
+    { id: 'speed', label: t.inspSpeed, icon: Gauge, show: true },
+    { id: 'color', label: t.inspColor, icon: Sliders, show: isVisual },
+    { id: 'transitions', label: t.inspFade, icon: Wand2, show: isVisual },
   ];
 
-  const visibleTabs = tabs.filter((t) => t.show);
-  const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : visibleTabs[0].id;
+  const visibleTabs = tabs.filter((item) => item.show);
+  const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : visibleTabs[0].id;
 
   const applyPipPreset = (pos: 'center' | 'tl' | 'tr' | 'bl' | 'br') => {
     const ox = Math.round(project.width * 0.28);
@@ -99,13 +100,13 @@ export const InspectorPanel: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap gap-1 px-2.5 py-2 border-b border-studio-border bg-studio-bg/60">
-        {visibleTabs.map((t) => {
-          const Icon = t.icon;
-          const active = activeTab === t.id;
+        {visibleTabs.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
           return (
             <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
+              key={item.id}
+              onClick={() => setTab(item.id)}
               className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition ${
                 active
                   ? 'bg-studio-accent text-white'
@@ -113,7 +114,7 @@ export const InspectorPanel: React.FC = () => {
               }`}
             >
               <Icon className="w-3 h-3" />
-              {t.label}
+              {item.label}
             </button>
           );
         })}
@@ -123,19 +124,19 @@ export const InspectorPanel: React.FC = () => {
         {activeTab === 'transform' && isVisual && (
           <>
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-200">Transform & Picture-in-Picture</span>
+              <span className="font-semibold text-slate-200">{t.transformTitle}</span>
               <button
                 onClick={() => updateClip(clip.id, { transform: { ...DEFAULT_TRANSFORM } }, true)}
                 className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
               >
-                <RotateCcw className="w-3 h-3" /> Reset
+                <RotateCcw className="w-3 h-3" /> {t.reset}
               </button>
             </div>
 
             <div className="space-y-2.5">
               <div>
                 <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                  <span>Position X</span>
+                  <span>{t.posX}</span>
                   <span className="font-mono text-slate-200">{Math.round(clip.transform.x)}px</span>
                 </div>
                 <input
@@ -152,7 +153,7 @@ export const InspectorPanel: React.FC = () => {
 
               <div>
                 <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                  <span>Position Y</span>
+                  <span>{t.posY}</span>
                   <span className="font-mono text-slate-200">{Math.round(clip.transform.y)}px</span>
                 </div>
                 <input
@@ -169,7 +170,7 @@ export const InspectorPanel: React.FC = () => {
 
               <div>
                 <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                  <span>Scale</span>
+                  <span>{t.scale}</span>
                   <span className="font-mono text-slate-200">{Math.round(clip.transform.scale * 100)}%</span>
                 </div>
                 <input
@@ -187,7 +188,7 @@ export const InspectorPanel: React.FC = () => {
 
               <div>
                 <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                  <span>Rotation</span>
+                  <span>{t.rotation}</span>
                   <span className="font-mono text-slate-200">{Math.round(clip.transform.rotation)}°</span>
                 </div>
                 <input
@@ -204,7 +205,7 @@ export const InspectorPanel: React.FC = () => {
 
               <div>
                 <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                  <span>Opacity</span>
+                  <span>{t.opacity}</span>
                   <span className="font-mono text-slate-200">{Math.round(clip.transform.opacity * 100)}%</span>
                 </div>
                 <input
@@ -233,7 +234,7 @@ export const InspectorPanel: React.FC = () => {
                       : 'bg-studio-panel border-studio-border text-slate-300'
                   }`}
                 >
-                  <FlipHorizontal className="w-3.5 h-3.5" /> Flip H
+                  <FlipHorizontal className="w-3.5 h-3.5" /> {t.flipH}
                 </button>
                 <button
                   onClick={() =>
@@ -247,20 +248,20 @@ export const InspectorPanel: React.FC = () => {
                       : 'bg-studio-panel border-studio-border text-slate-300'
                   }`}
                 >
-                  <FlipVertical className="w-3.5 h-3.5" /> Flip V
+                  <FlipVertical className="w-3.5 h-3.5" /> {t.flipV}
                 </button>
               </div>
             </div>
 
             <div className="pt-2 border-t border-studio-border space-y-2">
-              <div className="text-[11px] font-semibold text-slate-300">Quick PiP Layout</div>
+              <div className="text-[11px] font-semibold text-slate-300">{t.quickPip}</div>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { id: 'tl', label: 'Top-Left' },
-                  { id: 'center', label: 'Full Fit' },
-                  { id: 'tr', label: 'Top-Right' },
-                  { id: 'bl', label: 'Bot-Left' },
-                  { id: 'br', label: 'Bot-Right' },
+                  { id: 'tl', label: t.pipTL },
+                  { id: 'center', label: t.pipCenter },
+                  { id: 'tr', label: t.pipTR },
+                  { id: 'bl', label: t.pipBL },
+                  { id: 'br', label: t.pipBR },
                 ].map((p) => (
                   <button
                     key={p.id}
@@ -277,12 +278,10 @@ export const InspectorPanel: React.FC = () => {
 
         {activeTab === 'keyframes' && isVisual && (
           <div className="space-y-3">
-            <p className="text-[11px] text-slate-400">
-              Move the playhead inside this clip, adjust position/scale/rotation/opacity, and record a keyframe.
-            </p>
+            <p className="text-[11px] text-slate-400">{t.keyframeHint}</p>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Easing Curve</label>
+              <label className="block text-[11px] text-slate-400 mb-1">{t.easingCurve}</label>
               <select
                 value={kfEasing}
                 onChange={(e) => setKfEasing(e.target.value as EasingType)}
@@ -300,15 +299,15 @@ export const InspectorPanel: React.FC = () => {
               className="w-full py-2 rounded-lg bg-studio-accent hover:bg-studio-accentHover text-white font-semibold flex items-center justify-center gap-1.5 transition"
             >
               <Diamond className="w-3.5 h-3.5" />
-              Save Keyframe at Playhead
+              {t.saveKeyframe}
             </button>
 
             <div className="space-y-1.5">
               <div className="text-[11px] font-medium text-slate-400">
-                Keyframes ({clip.keyframes.length})
+                {t.keyframesCount(clip.keyframes.length)}
               </div>
               {clip.keyframes.length === 0 ? (
-                <p className="text-[11px] text-slate-500">No keyframes recorded on this clip yet.</p>
+                <p className="text-[11px] text-slate-500">{t.noKeyframes}</p>
               ) : (
                 clip.keyframes.map((kf) => (
                   <div
@@ -329,7 +328,6 @@ export const InspectorPanel: React.FC = () => {
                     <button
                       onClick={() => deleteKeyframe(clip.id, kf.id)}
                       className="p-1 text-slate-400 hover:text-rose-400"
-                      title="Delete keyframe"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -343,7 +341,7 @@ export const InspectorPanel: React.FC = () => {
         {activeTab === 'audio' && hasAudio && (
           <div className="space-y-3.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-200">Audio Controls</span>
+              <span className="font-semibold text-slate-200">{t.audioControls}</span>
               <button
                 onClick={() => updateClip(clip.id, { muted: !clip.muted }, true)}
                 className={`px-2 py-1 rounded text-[11px] flex items-center gap-1 border ${
@@ -353,13 +351,13 @@ export const InspectorPanel: React.FC = () => {
                 }`}
               >
                 {clip.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-                {clip.muted ? 'Muted' : 'Active'}
+                {clip.muted ? t.muted : t.active}
               </button>
             </div>
 
             <div>
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Volume</span>
+                <span>{t.volume}</span>
                 <span className="font-mono text-slate-200">{Math.round(clip.volume * 100)}%</span>
               </div>
               <input
@@ -375,7 +373,7 @@ export const InspectorPanel: React.FC = () => {
 
             <div>
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Fade In</span>
+                <span>{t.fadeIn}</span>
                 <span className="font-mono text-slate-200">{clip.fadeIn.toFixed(1)}s</span>
               </div>
               <input
@@ -391,7 +389,7 @@ export const InspectorPanel: React.FC = () => {
 
             <div>
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Fade Out</span>
+                <span>{t.fadeOut}</span>
                 <span className="font-mono text-slate-200">{clip.fadeOut.toFixed(1)}s</span>
               </div>
               <input
@@ -411,7 +409,7 @@ export const InspectorPanel: React.FC = () => {
                 className="w-full py-2 rounded-lg bg-studio-panel hover:bg-studio-elevated border border-studio-border text-emerald-300 font-medium flex items-center justify-center gap-1.5"
               >
                 <Music2 className="w-3.5 h-3.5" />
-                Detach Audio to Audio Track
+                {t.detachAudio}
               </button>
             )}
           </div>
@@ -421,7 +419,7 @@ export const InspectorPanel: React.FC = () => {
           <div className="space-y-3">
             <div>
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Playback Speed</span>
+                <span>{t.playbackSpeed}</span>
                 <span className="font-mono text-white font-semibold">{clip.speed.toFixed(2)}x</span>
               </div>
               <input
@@ -456,12 +454,12 @@ export const InspectorPanel: React.FC = () => {
         {activeTab === 'color' && isVisual && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-200">Color & Filters</span>
+              <span className="font-semibold text-slate-200">{t.colorAndFilters}</span>
               <button
                 onClick={() => updateClip(clip.id, { filter: { ...DEFAULT_FILTER } }, true)}
                 className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
               >
-                <RotateCcw className="w-3 h-3" /> Reset
+                <RotateCcw className="w-3 h-3" /> {t.reset}
               </button>
             </div>
 
@@ -474,22 +472,22 @@ export const InspectorPanel: React.FC = () => {
               }
               className="w-full bg-studio-bg border border-studio-border rounded-md px-2.5 py-1.5 text-xs text-white"
             >
-              <option value="none">Preset: None</option>
-              <option value="cinematic">Cinematic</option>
-              <option value="noir">Noir B&W</option>
-              <option value="vintage">Warm Vintage</option>
-              <option value="cool">Cool Teal</option>
-              <option value="vivid">Vivid Pop</option>
-              <option value="matte">Soft Matte</option>
-              <option value="sepia">Sepia Film</option>
+              <option value="none">{t.presetNone}</option>
+              <option value="cinematic">{t.filterCinematic}</option>
+              <option value="noir">{t.filterNoir}</option>
+              <option value="vintage">{t.filterVintage}</option>
+              <option value="cool">{t.filterCool}</option>
+              <option value="vivid">{t.filterVivid}</option>
+              <option value="matte">{t.filterMatte}</option>
+              <option value="sepia">{t.filterSepia}</option>
             </select>
 
             {[
-              { key: 'brightness', label: 'Brightness', min: 20, max: 200, unit: '%' },
-              { key: 'contrast', label: 'Contrast', min: 20, max: 200, unit: '%' },
-              { key: 'saturation', label: 'Saturation', min: 0, max: 200, unit: '%' },
-              { key: 'hue', label: 'Hue Shift', min: -180, max: 180, unit: '°' },
-              { key: 'blur', label: 'Blur', min: 0, max: 20, unit: 'px' },
+              { key: 'brightness', label: t.brightness, min: 20, max: 200, unit: '%' },
+              { key: 'contrast', label: t.contrast, min: 20, max: 200, unit: '%' },
+              { key: 'saturation', label: t.saturation, min: 0, max: 200, unit: '%' },
+              { key: 'hue', label: t.hueShift, min: -180, max: 180, unit: '°' },
+              { key: 'blur', label: t.blur, min: 0, max: 20, unit: 'px' },
             ].map((ctrl) => (
               <div key={ctrl.key}>
                 <div className="flex justify-between text-[11px] text-slate-400 mb-1">
@@ -523,7 +521,9 @@ export const InspectorPanel: React.FC = () => {
               const field = slot === 'in' ? 'transitionIn' : 'transitionOut';
               return (
                 <div key={slot} className="space-y-2 pb-3 border-b border-studio-border last:border-none">
-                  <div className="font-semibold text-slate-200 capitalize">Transition {slot}</div>
+                  <div className="font-semibold text-slate-200">
+                    {slot === 'in' ? t.transitionIn : t.transitionOut}
+                  </div>
                   <select
                     value={cfg.type}
                     onChange={(e) =>
@@ -535,18 +535,18 @@ export const InspectorPanel: React.FC = () => {
                     }
                     className="w-full bg-studio-bg border border-studio-border rounded-md px-2.5 py-1.5 text-xs text-white"
                   >
-                    <option value="none">None</option>
-                    <option value="fade">Fade / Dissolve</option>
-                    <option value="slide-left">Slide Left</option>
-                    <option value="slide-right">Slide Right</option>
-                    <option value="slide-up">Slide Up</option>
-                    <option value="slide-down">Slide Down</option>
-                    <option value="zoom-in">Zoom In</option>
-                    <option value="wipe-left">Wipe Left</option>
+                    <option value="none">{t.transNone}</option>
+                    <option value="fade">{t.transFade}</option>
+                    <option value="slide-left">{t.transSlideLeft}</option>
+                    <option value="slide-right">{t.transSlideRight}</option>
+                    <option value="slide-up">{t.transSlideUp}</option>
+                    <option value="slide-down">{t.transSlideDown}</option>
+                    <option value="zoom-in">{t.transZoomIn}</option>
+                    <option value="wipe-left">{t.transWipeLeft}</option>
                   </select>
                   <div>
                     <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                      <span>Duration</span>
+                      <span>{t.duration}</span>
                       <span className="font-mono text-slate-200">{cfg.duration.toFixed(2)}s</span>
                     </div>
                     <input
@@ -572,7 +572,7 @@ export const InspectorPanel: React.FC = () => {
         {activeTab === 'text' && hasText && clip.textStyle && (
           <div className="space-y-3">
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Text Content</label>
+              <label className="block text-[11px] text-slate-400 mb-1">{t.textContent}</label>
               <textarea
                 rows={3}
                 value={clip.textStyle.content}
@@ -587,7 +587,7 @@ export const InspectorPanel: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Font Size</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.fontSize}</label>
                 <input
                   type="number"
                   min={14}
@@ -602,7 +602,7 @@ export const InspectorPanel: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Align</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.align}</label>
                 <select
                   value={clip.textStyle.align}
                   onChange={(e) =>
@@ -615,16 +615,16 @@ export const InspectorPanel: React.FC = () => {
                   }
                   className="w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-xs text-white"
                 >
-                  <option value="left">Left</option>
-                  <option value="center">Center</option>
-                  <option value="right">Right</option>
+                  <option value="left">{t.alignLeft}</option>
+                  <option value="center">{t.alignCenter}</option>
+                  <option value="right">{t.alignRight}</option>
                 </select>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Text Color</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.textColor}</label>
                 <input
                   type="color"
                   value={clip.textStyle.color}
@@ -637,7 +637,7 @@ export const InspectorPanel: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Background</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.background}</label>
                 <input
                   type="color"
                   value={clip.textStyle.backgroundColor}
@@ -653,7 +653,7 @@ export const InspectorPanel: React.FC = () => {
 
             <div>
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Backdrop Opacity</span>
+                <span>{t.backdropOpacity}</span>
                 <span className="font-mono text-slate-200">
                   {Math.round(clip.textStyle.backgroundOpacity * 100)}%
                 </span>
@@ -686,7 +686,7 @@ export const InspectorPanel: React.FC = () => {
                     : 'bg-studio-panel border-studio-border text-slate-300'
                 }`}
               >
-                Bold
+                {t.bold}
               </button>
               <button
                 onClick={() =>
@@ -700,7 +700,7 @@ export const InspectorPanel: React.FC = () => {
                     : 'bg-studio-panel border-studio-border text-slate-300'
                 }`}
               >
-                Italic
+                {t.italic}
               </button>
             </div>
           </div>

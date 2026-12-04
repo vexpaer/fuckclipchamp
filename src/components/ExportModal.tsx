@@ -4,9 +4,11 @@ import { ExportOptions, ExportProgress } from '../types/editor';
 import { exportProject, supportsWebCodecs } from '../engine/exporter';
 import { useEditorStore } from '../store/useEditorStore';
 import { formatDuration, getProjectDuration } from '../utils/timeline';
+import { translations } from '../i18n/translations';
 
 export const ExportModal: React.FC = () => {
-  const { project, mediaAssets, mediaBlobs, exportModalOpen, setExportModalOpen } = useEditorStore();
+  const { locale, project, mediaAssets, mediaBlobs, exportModalOpen, setExportModalOpen } = useEditorStore();
+  const t = translations[locale];
   const webCodecsReady = supportsWebCodecs();
 
   const [options, setOptions] = useState<ExportOptions>({
@@ -79,9 +81,9 @@ export const ExportModal: React.FC = () => {
       <div className="w-full max-w-md rounded-2xl bg-studio-surface border border-studio-border shadow-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-studio-border flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-bold text-white">Export Video Locally</h3>
+            <h3 className="text-sm font-bold text-white">{t.exportTitle}</h3>
             <p className="text-[11px] text-slate-400">
-              Rendered 100% on your device • Zero watermarks • Duration: {formatDuration(duration)}
+              {t.exportSubtitle(formatDuration(duration))}
             </p>
           </div>
           <button
@@ -94,7 +96,7 @@ export const ExportModal: React.FC = () => {
 
         <div className="p-5 space-y-4 text-xs">
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">File Name</label>
+            <label className="block text-[11px] text-slate-400 mb-1">{t.fileName}</label>
             <input
               type="text"
               disabled={exporting}
@@ -106,7 +108,7 @@ export const ExportModal: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Container Format</label>
+              <label className="block text-[11px] text-slate-400 mb-1">{t.containerFormat}</label>
               <select
                 disabled={exporting}
                 value={options.format}
@@ -121,7 +123,7 @@ export const ExportModal: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Resolution</label>
+              <label className="block text-[11px] text-slate-400 mb-1">{t.resolution}</label>
               <select
                 disabled={exporting}
                 value={options.resolution}
@@ -133,7 +135,7 @@ export const ExportModal: React.FC = () => {
                 }
                 className="w-full bg-studio-bg border border-studio-border rounded-lg px-3 py-2 text-white"
               >
-                <option value="480p">480p SD (Fast)</option>
+                <option value="480p">480p SD</option>
                 <option value="720p">720p HD</option>
                 <option value="1080p">1080p Full HD</option>
               </select>
@@ -142,7 +144,7 @@ export const ExportModal: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Frame Rate</label>
+              <label className="block text-[11px] text-slate-400 mb-1">{t.frameRate}</label>
               <select
                 disabled={exporting}
                 value={options.fps}
@@ -151,14 +153,14 @@ export const ExportModal: React.FC = () => {
                 }
                 className="w-full bg-studio-bg border border-studio-border rounded-lg px-3 py-2 text-white"
               >
-                <option value={24}>24 FPS (Cinema)</option>
-                <option value={30}>30 FPS (Standard)</option>
-                <option value={60}>60 FPS (Smooth)</option>
+                <option value={24}>24 FPS</option>
+                <option value={30}>30 FPS</option>
+                <option value={60}>60 FPS</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Video Quality</label>
+              <label className="block text-[11px] text-slate-400 mb-1">{t.videoQuality}</label>
               <select
                 disabled={exporting}
                 value={options.bitrateMbps}
@@ -167,15 +169,15 @@ export const ExportModal: React.FC = () => {
                 }
                 className="w-full bg-studio-bg border border-studio-border rounded-lg px-3 py-2 text-white"
               >
-                <option value={3}>Standard (3 Mbps)</option>
-                <option value={6}>High (6 Mbps)</option>
-                <option value={12}>Ultra (12 Mbps)</option>
+                <option value={3}>3 Mbps</option>
+                <option value={6}>6 Mbps</option>
+                <option value={12}>12 Mbps</option>
               </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Encoding Engine</label>
+            <label className="block text-[11px] text-slate-400 mb-1">{t.encodingEngine}</label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -191,7 +193,7 @@ export const ExportModal: React.FC = () => {
                   <Cpu className="w-3.5 h-3.5" /> WebCodecs
                 </div>
                 <div className="text-[10px] opacity-80">
-                  {webCodecsReady ? 'Frame-accurate hardware encode' : 'Not supported in this browser'}
+                  {webCodecsReady ? t.webCodecsDesc : t.webCodecsUnsupported}
                 </div>
               </button>
               <button
@@ -205,7 +207,7 @@ export const ExportModal: React.FC = () => {
                 }`}
               >
                 <div className="font-semibold">MediaRecorder</div>
-                <div className="text-[10px] opacity-80">Real-time browser fallback</div>
+                <div className="text-[10px] opacity-80">{t.mediaRecorderDesc}</div>
               </button>
             </div>
           </div>
@@ -241,7 +243,7 @@ export const ExportModal: React.FC = () => {
               <div className="flex items-center gap-2 text-emerald-300">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <div>
-                  <div className="font-semibold">Export Ready!</div>
+                  <div className="font-semibold">{t.exportReady}</div>
                   <div className="text-[10px] text-emerald-200/80">
                     {(outputSize / (1024 * 1024)).toFixed(2)} MB • {options.format.toUpperCase()}
                   </div>
@@ -252,7 +254,7 @@ export const ExportModal: React.FC = () => {
                 download={`${options.filename || 'export'}.${options.format}`}
                 className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
               >
-                Download Again
+                {t.downloadAgain}
               </a>
             </div>
           )}
@@ -263,7 +265,7 @@ export const ExportModal: React.FC = () => {
             onClick={handleCancel}
             className="px-3.5 py-2 rounded-lg bg-studio-panel hover:bg-studio-elevated text-xs text-slate-300"
           >
-            {exporting ? 'Cancel Export' : 'Close'}
+            {exporting ? t.cancelExport : t.close}
           </button>
           <button
             disabled={exporting || duration <= 0}
@@ -271,7 +273,7 @@ export const ExportModal: React.FC = () => {
             className="px-4 py-2 rounded-lg bg-studio-accent hover:bg-studio-accentHover disabled:opacity-40 text-xs font-semibold text-white flex items-center gap-1.5 shadow-md shadow-studio-accent/25"
           >
             <Download className="w-3.5 h-3.5" />
-            {exporting ? 'Rendering...' : `Export ${options.format.toUpperCase()}`}
+            {exporting ? t.rendering : t.exportFormat(options.format)}
           </button>
         </div>
       </div>

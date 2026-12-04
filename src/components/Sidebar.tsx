@@ -23,57 +23,11 @@ import {
 } from '../types/editor';
 import { useEditorStore } from '../store/useEditorStore';
 import { exportSRT, exportVTT, formatDuration } from '../utils/timeline';
-
-const RAIL_ITEMS: Array<{ id: SidebarTab; label: string; icon: React.FC<{ className?: string }> }> = [
-  { id: 'media', label: 'Media', icon: Film },
-  { id: 'text', label: 'Text', icon: Type },
-  { id: 'subtitles', label: 'Captions', icon: Captions },
-  { id: 'transitions', label: 'Transitions', icon: Wand2 },
-  { id: 'filters', label: 'Filters', icon: SlidersHorizontal },
-  { id: 'graphics', label: 'Graphics', icon: Shapes },
-];
-
-const TEXT_PRESETS: Array<{ id: NonNullable<TextStyle['preset']>; title: string; desc: string; previewClass: string }> = [
-  { id: 'headline', title: 'Bold Headline', desc: 'High-impact title with stroke', previewClass: 'font-extrabold text-lg tracking-wide text-white' },
-  { id: 'lower-third', title: 'Lower Third', desc: 'Speaker name & title card', previewClass: 'font-bold text-xs bg-studio-accent px-2 py-1 rounded text-left text-white' },
-  { id: 'kinetic', title: 'Kinetic Pop', desc: 'Bold italic highlight callout', previewClass: 'font-serif italic font-bold text-base text-yellow-300' },
-  { id: 'caption', title: 'Caption Box', desc: 'Readable translucent backdrop', previewClass: 'text-xs bg-black/80 px-2.5 py-1 rounded text-white' },
-  { id: 'minimal', title: 'Minimal Title', desc: 'Clean modern sans-serif', previewClass: 'font-light text-base tracking-widest text-slate-200' },
-];
-
-const TRANSITION_LIST: Array<{ type: TransitionType; label: string; desc: string }> = [
-  { type: 'none', label: 'None', desc: 'Hard cut' },
-  { type: 'fade', label: 'Fade / Dissolve', desc: 'Smooth opacity blend' },
-  { type: 'slide-left', label: 'Slide Left', desc: 'Enter/exit horizontally left' },
-  { type: 'slide-right', label: 'Slide Right', desc: 'Enter/exit horizontally right' },
-  { type: 'slide-up', label: 'Slide Up', desc: 'Vertical upward reveal' },
-  { type: 'slide-down', label: 'Slide Down', desc: 'Vertical downward reveal' },
-  { type: 'zoom-in', label: 'Zoom In', desc: 'Dynamic scale & fade' },
-  { type: 'wipe-left', label: 'Wipe Left', desc: 'Clean horizontal curtain wipe' },
-];
-
-const FILTER_LIST: Array<{ preset: FilterPreset; label: string; swatch: string }> = [
-  { preset: 'none', label: 'Original', swatch: 'from-slate-600 to-slate-800' },
-  { preset: 'cinematic', label: 'Cinematic', swatch: 'from-amber-700 to-slate-900' },
-  { preset: 'noir', label: 'Noir B&W', swatch: 'from-neutral-400 to-black' },
-  { preset: 'vintage', label: 'Warm Vintage', swatch: 'from-orange-500 to-amber-900' },
-  { preset: 'cool', label: 'Cool Teal', swatch: 'from-cyan-500 to-blue-900' },
-  { preset: 'vivid', label: 'Vivid Pop', swatch: 'from-pink-500 to-violet-600' },
-  { preset: 'matte', label: 'Soft Matte', swatch: 'from-stone-500 to-zinc-700' },
-  { preset: 'sepia', label: 'Sepia Film', swatch: 'from-yellow-700 to-stone-900' },
-];
-
-const GRAPHIC_SHAPES: Array<{ kind: ShapeKind; label: string; badge?: string }> = [
-  { kind: 'rect', label: 'Accent Card' },
-  { kind: 'pill', label: 'Callout Pill', badge: 'NEW' },
-  { kind: 'circle', label: 'Spotlight Circle' },
-  { kind: 'arrow', label: 'Pointer Arrow' },
-  { kind: 'badge', label: 'Live Badge', badge: 'LIVE' },
-  { kind: 'frame', label: 'PiP Border Frame' },
-];
+import { translations } from '../i18n/translations';
 
 export const Sidebar: React.FC = () => {
   const {
+    locale,
     activeTab,
     setActiveTab,
     mediaAssets,
@@ -93,11 +47,60 @@ export const Sidebar: React.FC = () => {
     showToast,
   } = useEditorStore();
 
+  const t = translations[locale];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const srtInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [newSubText, setNewSubText] = useState('');
   const [transitionSlot, setTransitionSlot] = useState<'in' | 'out'>('in');
+
+  const railItems: Array<{ id: SidebarTab; label: string; icon: React.FC<{ className?: string }> }> = [
+    { id: 'media', label: t.tabMedia, icon: Film },
+    { id: 'text', label: t.tabText, icon: Type },
+    { id: 'subtitles', label: t.tabSubtitles, icon: Captions },
+    { id: 'transitions', label: t.tabTransitions, icon: Wand2 },
+    { id: 'filters', label: t.tabFilters, icon: SlidersHorizontal },
+    { id: 'graphics', label: t.tabGraphics, icon: Shapes },
+  ];
+
+  const textPresets: Array<{ id: NonNullable<TextStyle['preset']>; title: string; desc: string; previewClass: string }> = [
+    { id: 'headline', title: t.presetHeadline, desc: t.presetHeadlineDesc, previewClass: 'font-extrabold text-lg tracking-wide text-white' },
+    { id: 'lower-third', title: t.presetLowerThird, desc: t.presetLowerThirdDesc, previewClass: 'font-bold text-xs bg-studio-accent px-2 py-1 rounded text-left text-white' },
+    { id: 'kinetic', title: t.presetKinetic, desc: t.presetKineticDesc, previewClass: 'font-serif italic font-bold text-base text-yellow-300' },
+    { id: 'caption', title: t.presetCaption, desc: t.presetCaptionDesc, previewClass: 'text-xs bg-black/80 px-2.5 py-1 rounded text-white' },
+    { id: 'minimal', title: t.presetMinimal, desc: t.presetMinimalDesc, previewClass: 'font-light text-base tracking-widest text-slate-200' },
+  ];
+
+  const transitionList: Array<{ type: TransitionType; label: string; desc: string }> = [
+    { type: 'none', label: t.transNone, desc: t.transNoneDesc },
+    { type: 'fade', label: t.transFade, desc: t.transFadeDesc },
+    { type: 'slide-left', label: t.transSlideLeft, desc: t.transSlideLeftDesc },
+    { type: 'slide-right', label: t.transSlideRight, desc: t.transSlideRightDesc },
+    { type: 'slide-up', label: t.transSlideUp, desc: t.transSlideUpDesc },
+    { type: 'slide-down', label: t.transSlideDown, desc: t.transSlideDownDesc },
+    { type: 'zoom-in', label: t.transZoomIn, desc: t.transZoomInDesc },
+    { type: 'wipe-left', label: t.transWipeLeft, desc: t.transWipeLeftDesc },
+  ];
+
+  const filterList: Array<{ preset: FilterPreset; label: string; swatch: string }> = [
+    { preset: 'none', label: t.filterOriginal, swatch: 'from-slate-600 to-slate-800' },
+    { preset: 'cinematic', label: t.filterCinematic, swatch: 'from-amber-700 to-slate-900' },
+    { preset: 'noir', label: t.filterNoir, swatch: 'from-neutral-400 to-black' },
+    { preset: 'vintage', label: t.filterVintage, swatch: 'from-orange-500 to-amber-900' },
+    { preset: 'cool', label: t.filterCool, swatch: 'from-cyan-500 to-blue-900' },
+    { preset: 'vivid', label: t.filterVivid, swatch: 'from-pink-500 to-violet-600' },
+    { preset: 'matte', label: t.filterMatte, swatch: 'from-stone-500 to-zinc-700' },
+    { preset: 'sepia', label: t.filterSepia, swatch: 'from-yellow-700 to-stone-900' },
+  ];
+
+  const graphicShapes: Array<{ kind: ShapeKind; label: string; badge?: string }> = [
+    { kind: 'rect', label: t.shapeRect },
+    { kind: 'pill', label: t.shapePill, badge: 'NEW' },
+    { kind: 'circle', label: t.shapeCircle },
+    { kind: 'arrow', label: t.shapeArrow },
+    { kind: 'badge', label: t.shapeBadge, badge: 'LIVE' },
+    { kind: 'frame', label: t.shapeFrame },
+  ];
 
   const selectedClip = project.clips.find((c) => c.id === selectedClipId) || null;
   const subtitleClips = project.clips
@@ -125,7 +128,7 @@ export const Sidebar: React.FC = () => {
   return (
     <aside className="flex h-full shrink-0 border-r border-studio-border bg-studio-surface">
       <nav className="w-16 flex flex-col items-center py-2.5 gap-1.5 border-r border-studio-border bg-studio-bg">
-        {RAIL_ITEMS.map((item) => {
+        {railItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
@@ -148,10 +151,10 @@ export const Sidebar: React.FC = () => {
       <div className="w-72 flex flex-col h-full overflow-hidden">
         <div className="px-3.5 py-3 border-b border-studio-border flex items-center justify-between">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-            {RAIL_ITEMS.find((r) => r.id === activeTab)?.label}
+            {railItems.find((r) => r.id === activeTab)?.label}
           </h2>
           {activeTab === 'media' && (
-            <span className="text-[11px] text-slate-500">{mediaAssets.length} items</span>
+            <span className="text-[11px] text-slate-500">{t.itemsCount(mediaAssets.length)}</span>
           )}
         </div>
 
@@ -185,23 +188,19 @@ export const Sidebar: React.FC = () => {
                 }`}
               >
                 <Upload className="w-5 h-5 mx-auto mb-1.5 text-studio-accent" />
-                <div className="text-xs font-semibold text-white">Import Media</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Drop video, audio, or images — stays 100% local
-                </div>
+                <div className="text-xs font-semibold text-white">{t.importMedia}</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">{t.importHint}</div>
               </div>
 
               {mediaAssets.length === 0 ? (
                 <div className="rounded-xl bg-studio-panel/50 border border-studio-border p-4 text-center space-y-2.5">
-                  <p className="text-xs text-slate-400">
-                    No media imported yet. Drop local files above or try the instant demo project.
-                  </p>
+                  <p className="text-xs text-slate-400">{t.noMediaYet}</p>
                   <button
                     onClick={() => loadDemoProject()}
                     className="w-full py-2 px-3 rounded-lg bg-studio-elevated hover:bg-studio-border text-xs font-medium text-amber-300 flex items-center justify-center gap-1.5 transition"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    Generate Local Demo Project
+                    {t.generateDemo}
                   </button>
                 </div>
               ) : (
@@ -225,7 +224,7 @@ export const Sidebar: React.FC = () => {
                         ) : asset.type === 'audio' ? (
                           <div className="flex flex-col items-center gap-1 text-emerald-400">
                             <Music className="w-6 h-6" />
-                            <span className="text-[10px] uppercase tracking-wider">Audio</span>
+                            <span className="text-[10px] uppercase tracking-wider">{t.audioLabel}</span>
                           </div>
                         ) : (
                           <ImageIcon className="w-6 h-6 text-slate-500" />
@@ -239,14 +238,14 @@ export const Sidebar: React.FC = () => {
                           <button
                             onClick={() => addMediaClipToTimeline(asset.id)}
                             className="p-1.5 rounded-full bg-studio-accent hover:bg-studio-accentHover text-white shadow"
-                            title="Add to timeline"
+                            title={t.addToTimeline}
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => deleteMediaAsset(asset.id)}
                             className="p-1.5 rounded-full bg-rose-600/90 hover:bg-rose-500 text-white shadow"
-                            title="Remove media"
+                            title={t.removeMedia}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -264,10 +263,8 @@ export const Sidebar: React.FC = () => {
 
           {activeTab === 'text' && (
             <div className="space-y-2.5">
-              <p className="text-[11px] text-slate-400">
-                Click any title preset to add it at the current playhead.
-              </p>
-              {TEXT_PRESETS.map((preset) => (
+              <p className="text-[11px] text-slate-400">{t.textHint}</p>
+              {textPresets.map((preset) => (
                 <button
                   key={preset.id}
                   onClick={() => addTextClip(preset.id)}
@@ -295,18 +292,18 @@ export const Sidebar: React.FC = () => {
                   rows={2}
                   value={newSubText}
                   onChange={(e) => setNewSubText(e.target.value)}
-                  placeholder="Type subtitle text at current playhead..."
+                  placeholder={t.subtitlePlaceholder}
                   className="w-full rounded-lg bg-studio-bg border border-studio-border focus:border-studio-accent px-2.5 py-2 text-xs text-white outline-none resize-none"
                 />
                 <button
                   onClick={() => {
-                    addSubtitleClip(newSubText.trim() || 'New subtitle');
+                    addSubtitleClip(newSubText.trim() || (locale === 'zh' ? '新字幕内容' : 'New subtitle'));
                     setNewSubText('');
                   }}
                   className="w-full py-2 rounded-lg bg-studio-accent hover:bg-studio-accentHover text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Add Subtitle Cue
+                  {t.addSubtitleCue}
                 </button>
               </div>
 
@@ -321,7 +318,7 @@ export const Sidebar: React.FC = () => {
                     if (f) {
                       const text = await f.text();
                       const count = importSubtitlesText(text);
-                      if (count === 0) showToast('No valid SRT/VTT cues found');
+                      if (count === 0) showToast(locale === 'zh' ? '未识别到有效的 SRT/VTT 字幕' : 'No valid SRT/VTT cues found');
                     }
                     e.target.value = '';
                   }}
@@ -330,14 +327,14 @@ export const Sidebar: React.FC = () => {
                   onClick={() => srtInputRef.current?.click()}
                   className="py-1.5 px-2 rounded-md bg-studio-panel hover:bg-studio-elevated border border-studio-border text-[11px] text-slate-200 flex items-center justify-center gap-1"
                 >
-                  <Upload className="w-3 h-3" /> Import SRT/VTT
+                  <Upload className="w-3 h-3" /> {t.importSrtVtt}
                 </button>
                 <button
                   disabled={subtitleClips.length === 0}
                   onClick={() => downloadTextFile(exportSRT(project.clips), `${project.name}.srt`)}
                   className="py-1.5 px-2 rounded-md bg-studio-panel hover:bg-studio-elevated disabled:opacity-40 border border-studio-border text-[11px] text-slate-200 flex items-center justify-center gap-1"
                 >
-                  <Download className="w-3 h-3" /> Export SRT
+                  <Download className="w-3 h-3" /> {t.exportSrt}
                 </button>
               </div>
 
@@ -346,16 +343,16 @@ export const Sidebar: React.FC = () => {
                   onClick={() => downloadTextFile(exportVTT(project.clips), `${project.name}.vtt`)}
                   className="w-full py-1.5 px-2 rounded-md bg-studio-panel hover:bg-studio-elevated border border-studio-border text-[11px] text-slate-300"
                 >
-                  Export WebVTT (.vtt)
+                  {t.exportVtt}
                 </button>
               )}
 
               <div className="space-y-1.5 pt-1">
                 <div className="text-[11px] font-medium text-slate-400">
-                  Cues ({subtitleClips.length})
+                  {t.cuesCount(subtitleClips.length)}
                 </div>
                 {subtitleClips.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">No subtitles on timeline yet.</p>
+                  <p className="text-[11px] text-slate-500">{t.noSubtitlesYet}</p>
                 ) : (
                   subtitleClips.map((sub) => (
                     <div
@@ -392,7 +389,7 @@ export const Sidebar: React.FC = () => {
                     transitionSlot === 'in' ? 'bg-studio-accent text-white' : 'text-slate-400'
                   }`}
                 >
-                  Transition In
+                  {t.transitionIn}
                 </button>
                 <button
                   onClick={() => setTransitionSlot('out')}
@@ -400,18 +397,18 @@ export const Sidebar: React.FC = () => {
                     transitionSlot === 'out' ? 'bg-studio-accent text-white' : 'text-slate-400'
                   }`}
                 >
-                  Transition Out
+                  {t.transitionOut}
                 </button>
               </div>
 
               {!selectedClip && (
                 <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5">
-                  Select a clip on the timeline first to apply a transition.
+                  {t.selectClipForTransition}
                 </p>
               )}
 
               <div className="grid grid-cols-1 gap-1.5">
-                {TRANSITION_LIST.map((tr) => {
+                {transitionList.map((tr) => {
                   const activeType =
                     transitionSlot === 'in'
                       ? selectedClip?.transitionIn.type
@@ -456,11 +453,11 @@ export const Sidebar: React.FC = () => {
             <div className="space-y-3">
               {!selectedClip && (
                 <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5">
-                  Select a video, image, or overlay clip on the timeline to apply a color filter.
+                  {t.selectClipForFilter}
                 </p>
               )}
               <div className="grid grid-cols-2 gap-2">
-                {FILTER_LIST.map((f) => {
+                {filterList.map((f) => {
                   const isActive = selectedClip?.filter.preset === f.preset;
                   return (
                     <button
@@ -491,11 +488,9 @@ export const Sidebar: React.FC = () => {
 
           {activeTab === 'graphics' && (
             <div className="space-y-2.5">
-              <p className="text-[11px] text-slate-400">
-                Add vector shapes, badges, arrows, and PiP frames directly to the canvas.
-              </p>
+              <p className="text-[11px] text-slate-400">{t.graphicsHint}</p>
               <div className="grid grid-cols-2 gap-2">
-                {GRAPHIC_SHAPES.map((g) => (
+                {graphicShapes.map((g) => (
                   <button
                     key={g.kind}
                     onClick={() => addShapeClip(g.kind, g.badge)}

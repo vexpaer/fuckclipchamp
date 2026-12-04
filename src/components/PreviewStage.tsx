@@ -14,9 +14,11 @@ import { MediaPool, RenderedClipBounds, renderFrameToCanvas } from '../engine/co
 import { RealtimeAudioEngine } from '../engine/audioEngine';
 import { useEditorStore } from '../store/useEditorStore';
 import { formatTimecode, getProjectDuration } from '../utils/timeline';
+import { translations } from '../i18n/translations';
 
 export const PreviewStage: React.FC = () => {
   const {
+    locale,
     project,
     mediaAssets,
     mediaBlobs,
@@ -34,6 +36,7 @@ export const PreviewStage: React.FC = () => {
     toggleMasterMute,
   } = useEditorStore();
 
+  const t = translations[locale];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const mediaPoolRef = useRef<MediaPool>(new MediaPool());
@@ -219,12 +222,8 @@ export const PreviewStage: React.FC = () => {
 
           {project.clips.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center p-6">
-              <div className="text-sm font-medium text-slate-300">
-                Import media or click <span className="text-amber-300 font-semibold">Load Demo</span> to start editing
-              </div>
-              <div className="text-xs text-slate-500 mt-1">
-                Everything runs 100% locally in your browser — no uploads, no sign-in
-              </div>
+              <div className="text-sm font-medium text-slate-300">{t.emptyCanvasTitle}</div>
+              <div className="text-xs text-slate-500 mt-1">{t.emptyCanvasSubtitle}</div>
             </div>
           )}
         </div>
@@ -243,28 +242,28 @@ export const PreviewStage: React.FC = () => {
               setCurrentTime(0);
             }}
             className="p-1.5 rounded-md hover:bg-studio-elevated text-slate-300 transition"
-            title="Jump to start (Home)"
+            title={t.jumpStart}
           >
             <SkipBack className="w-4 h-4" />
           </button>
           <button
             onClick={() => stepFrame(-1)}
             className="p-1.5 rounded-md hover:bg-studio-elevated text-slate-300 transition"
-            title="Previous frame"
+            title={t.prevFrame}
           >
             <StepBack className="w-4 h-4" />
           </button>
           <button
             onClick={togglePlay}
             className="w-9 h-9 rounded-full bg-studio-accent hover:bg-studio-accentHover text-white flex items-center justify-center shadow-md shadow-studio-accent/30 transition"
-            title="Play / Pause (Space)"
+            title={t.playPause}
           >
             {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
           </button>
           <button
             onClick={() => stepFrame(1)}
             className="p-1.5 rounded-md hover:bg-studio-elevated text-slate-300 transition"
-            title="Next frame"
+            title={t.nextFrame}
           >
             <StepForward className="w-4 h-4" />
           </button>
@@ -274,7 +273,7 @@ export const PreviewStage: React.FC = () => {
               setCurrentTime(totalDuration);
             }}
             className="p-1.5 rounded-md hover:bg-studio-elevated text-slate-300 transition"
-            title="Jump to end (End)"
+            title={t.jumpEnd}
           >
             <SkipForward className="w-4 h-4" />
           </button>
@@ -284,7 +283,7 @@ export const PreviewStage: React.FC = () => {
           <button
             onClick={toggleMasterMute}
             className="p-1.5 rounded hover:bg-studio-elevated text-slate-300"
-            title="Mute / Unmute Preview"
+            title={t.mutePreview}
           >
             {masterMuted || masterVolume === 0 ? (
               <VolumeX className="w-4 h-4 text-rose-400" />
@@ -300,12 +299,12 @@ export const PreviewStage: React.FC = () => {
             value={masterMuted ? 0 : masterVolume}
             onChange={(e) => setMasterVolume(Number(e.target.value))}
             className="w-20 h-1.5"
-            aria-label="Master preview volume"
+            aria-label={t.mutePreview}
           />
           <button
             onClick={toggleFullscreen}
             className="p-1.5 rounded hover:bg-studio-elevated text-slate-300"
-            title="Fullscreen preview"
+            title={t.fullscreenPreview}
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
