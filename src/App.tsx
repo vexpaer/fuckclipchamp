@@ -86,8 +86,25 @@ export const App: React.FC = () => {
     project.fps,
   ]);
 
+  const handleGlobalContextMenu = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    e.preventDefault();
+  };
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-studio-bg text-slate-100 overflow-hidden">
+    <div
+      onContextMenu={handleGlobalContextMenu}
+      className="h-screen w-screen flex flex-col bg-studio-bg text-slate-100 overflow-hidden"
+    >
       <TopBar />
 
       <main className="flex-1 flex min-h-0 overflow-hidden">

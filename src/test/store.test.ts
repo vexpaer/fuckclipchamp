@@ -68,3 +68,24 @@ describe('locale switching', () => {
     expect(useEditorStore.getState().locale).toBe(initial);
   });
 });
+
+describe('auto-track creation and gap closing', () => {
+  it('starts with 1 main track and closes gaps cleanly', () => {
+    const fresh = createDefaultProject('Minimal');
+    expect(fresh.tracks).toHaveLength(1);
+    useEditorStore.setState({ project: fresh, selectedClipId: null, currentTime: 0, past: [], future: [] });
+
+    useEditorStore.getState().addTextClip('headline', 'First');
+    const overlayTrackId = useEditorStore.getState().project.clips[0].trackId;
+    expect(useEditorStore.getState().project.tracks).toHaveLength(2);
+
+    useEditorStore.getState().setCurrentTime(8);
+    useEditorStore.getState().addTextClip('minimal', 'Second');
+    const secondBefore = useEditorStore.getState().project.clips[1];
+    expect(secondBefore.startTime).toBe(8);
+
+    useEditorStore.getState().closeGap(overlayTrackId, 4, 8);
+    const secondAfter = useEditorStore.getState().project.clips[1];
+    expect(secondAfter.startTime).toBe(4);
+  });
+});

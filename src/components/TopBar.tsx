@@ -4,7 +4,6 @@ import {
   Download,
   FolderOpen,
   Languages,
-  Layers,
   Loader2,
   Redo2,
   Sparkles,
@@ -13,6 +12,31 @@ import {
 import { ASPECT_RATIOS } from '../types/editor';
 import { useEditorStore } from '../store/useEditorStore';
 import { translations } from '../i18n/translations';
+
+const CutLogo: React.FC = () => (
+  <svg
+    viewBox="0 0 36 36"
+    className="w-7 h-7 shrink-0 shadow-md shadow-studio-accent/25 rounded-[9px]"
+    aria-hidden="true"
+  >
+    <defs>
+      <linearGradient id="cutLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#8b5cf6" />
+        <stop offset="100%" stopColor="#4f46e5" />
+      </linearGradient>
+    </defs>
+    <rect width="36" height="36" rx="9" fill="url(#cutLogoGrad)" />
+    <path d="M10 11.5L17.8 18L10 24.5V11.5Z" fill="#ffffff" />
+    <path
+      d="M25.5 10.5L19.5 18L25.5 25.5"
+      stroke="#ffffff"
+      strokeWidth="2.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+    />
+  </svg>
+);
 
 export const TopBar: React.FC = () => {
   const {
@@ -54,13 +78,11 @@ export const TopBar: React.FC = () => {
   return (
     <header className="h-[52px] bg-studio-surface border-b border-studio-border px-3 py-2 flex items-center justify-between gap-3 shrink-0">
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="flex items-center gap-2 pr-2 border-r border-studio-border">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-studio-accent to-indigo-500 flex items-center justify-center shadow-md shadow-studio-accent/25">
-            <Layers className="w-4 h-4 text-white" />
-          </div>
+        <div className="flex items-center gap-2 pr-2.5 border-r border-studio-border">
+          <CutLogo />
           <div className="leading-tight hidden sm:block">
-            <div className="text-sm font-bold tracking-tight text-white">CutFree</div>
-            <div className="text-[10px] text-slate-400">{t.brandSubtitle}</div>
+            <div className="text-[15px] font-extrabold tracking-tight text-white">Cut</div>
+            <div className="text-[10px] text-slate-400 font-medium">{t.brandSubtitle}</div>
           </div>
         </div>
 

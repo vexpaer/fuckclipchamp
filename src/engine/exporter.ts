@@ -13,7 +13,30 @@ export function supportsWebCodecs(): boolean {
   );
 }
 
-function getTargetDimensions(project: Project, resolution: ExportOptions['resolution']) {
+export function detectNativeExportSpec(project: Project, assets: MediaAsset[]) {
+  const videoClip = project.clips.find((c) => c.type === 'video' && c.mediaId);
+  const videoAsset = videoClip ? assets.find((a) => a.id === videoClip.mediaId) : undefined;
+  const rawW = videoAsset?.width || project.width;
+  const rawH = videoAsset?.height || project.height;
+  const width = rawW % 2 === 0 ? rawW : rawW + 1;
+  const height = rawH % 2 === 0 ? rawH : rawH + 1;
+  const shortSide = Math.min(width, height);
+  const matchedPreset: '480p' | '720p' | '1080p' | null =
+    shortSide === 480 ? '480p' : shortSide === 720 ? '720p' : shortSide === 1080 ? '1080p' : null;
+  const nativeFps: 24 | 30 | 60 =
+    project.fps === 24 || project.fps === 60 ? project.fps : 30;
+  return { width, height, matchedPreset, nativeFps };
+}
+
+function getTargetDimensions(
+  project: Project,
+  assets: MediaAsset[],
+  resolution: ExportOptions['resolution']
+) {
+  if (resolution === 'native') {
+    const native = detectNativeExportSpec(project, assets);
+    return { width: native.width, height: native.height };
+  }
   const targetShort = resolution === '1080p' ? 1080 : resolution === '720p' ? 720 : 480;
   const aspect = project.width / project.height;
   let w: number;
@@ -31,6 +54,52 @@ function getTargetDimensions(project: Project, resolution: ExportOptions['resolu
   };
 }
 
+async function fastSeekVideo(video: HTMLVideoElement, targetTime: number): Promise<void> {
+  const maxDur = Number.isFinite(video.duration) && video.duration > 0 ? Math.max(0, video.duration - 0.01) : targetTime;
+  const clamped = Math.max(0, Math.min(targetTime, maxDur));
+
+  if (video.readyState < 2) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        video.removeEventListener('loadeddata', done);
+        video.removeEventListener('error', done);
+        resolve();
+      }, 2500);
+      const done = () => {
+        clearTimeout(timer);
+        video.removeEventListener('loadeddata', done);
+        video.removeEventListener('error', done);
+        resolve();
+      };
+      video.addEventListener('loadeddata', done);
+      video.addEventListener('error', done);
+      video.load();
+    });
+  }
+
+  if (Math.abs(video.currentTime - clamped) <= 0.012) return;
+
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      video.removeEventListener('seeked', onSeeked);
+      resolve();
+    }, 140);
+    const onSeeked = () => {
+      clearTimeout(timer);
+      video.removeEventListener('seeked', onSeeked);
+      resolve();
+    };
+    video.addEventListener('seeked', onSeeked);
+    try {
+      video.currentTime = clamped;
+    } catch {
+      clearTimeout(timer);
+      video.removeEventListener('seeked', onSeeked);
+      resolve();
+    }
+  });
+}
+
 async function exportWithWebCodecs(
   project: Project,
   assets: MediaAsset[],
@@ -44,7 +113,7 @@ async function exportWithWebCodecs(
     throw new Error('Timeline is empty. Add at least one clip before exporting.');
   }
 
-  const { width, height } = getTargetDimensions(project, options.resolution);
+  const { width, height } = getTargetDimensions(project, assets, options.resolution);
   const fps = options.fps;
   const totalFrames = Math.max(1, Math.ceil(duration * fps));
   const bitrate = options.bitrateMbps * 1_000_000;
@@ -54,25 +123,91 @@ async function exportWithWebCodecs(
     progress: 0.02,
     currentFrame: 0,
     totalFrames,
-    message: 'Preparing compositor & media decoders...',
+    message: 'Preparing compositor & preloading media...',
   });
 
   const mediaPool = new MediaPool();
   mediaPool.syncAssets(assets);
 
+  const usedVideoIds = Array.from(
+    new Set(project.clips.filter((c) => c.type === 'video' && c.mediaId).map((c) => c.mediaId!))
+  );
+  await Promise.all(
+    usedVideoIds.map(async (id) => {
+      const vid = mediaPool.getVideo(id);
+      if (vid) await fastSeekVideo(vid, 0);
+    })
+  );
+
   onProgress({
     phase: 'audio',
-    progress: 0.05,
+    progress: 0.06,
     currentFrame: 0,
     totalFrames,
     message: 'Mixing multi-track audio...',
   });
 
   const audioBuffer = await renderOfflineAudio(project, mediaBlobs, 48000);
-  const hasAudioEncoder = typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined';
-  const includeAudio = Boolean(audioBuffer && hasAudioEncoder);
-
   const isMp4 = options.format === 'mp4';
+  const audioCodec = isMp4 ? 'mp4a.40.2' : 'opus';
+
+  let includeAudio = false;
+  if (audioBuffer && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
+    try {
+      const support = await AudioEncoder.isConfigSupported({
+        codec: audioCodec,
+        numberOfChannels: 2,
+        sampleRate: 48000,
+        bitrate: 128_000,
+      });
+      includeAudio = Boolean(support.supported);
+    } catch {
+      includeAudio = false;
+    }
+  }
+
+  const videoCandidates = isMp4
+    ? [
+        { webcodec: 'avc1.640028', webmMux: 'V_VP9' as const },
+        { webcodec: 'avc1.4d002a', webmMux: 'V_VP9' as const },
+        { webcodec: 'avc1.42001f', webmMux: 'V_VP9' as const },
+      ]
+    : [
+        { webcodec: 'vp09.00.10.08', webmMux: 'V_VP9' as const },
+        { webcodec: 'vp8', webmMux: 'V_VP8' as const },
+      ];
+
+  let chosenCodec = videoCandidates[0];
+  let chosenHw: HardwareAcceleration = 'prefer-hardware';
+  let foundSupported = false;
+
+  for (const hw of ['prefer-hardware', 'no-preference'] as const) {
+    for (const candidate of videoCandidates) {
+      try {
+        const support = await VideoEncoder.isConfigSupported({
+          codec: candidate.webcodec,
+          width,
+          height,
+          bitrate,
+          framerate: fps,
+          hardwareAcceleration: hw,
+        });
+        if (support.supported) {
+          chosenCodec = candidate;
+          chosenHw = hw;
+          foundSupported = true;
+          break;
+        }
+      } catch {
+        // try next
+      }
+    }
+    if (foundSupported) break;
+  }
+
+  if (!foundSupported) {
+    throw new Error(`No supported WebCodecs encoder found for ${options.format.toUpperCase()} at ${width}x${height}`);
+  }
 
   const mp4Target = new Mp4ArrayBufferTarget();
   const webmTarget = new WebmArrayBufferTarget();
@@ -91,7 +226,7 @@ async function exportWithWebCodecs(
   const webmMuxer = !isMp4
     ? new WebmMuxer({
         target: webmTarget,
-        video: { codec: 'V_VP9', width, height, frameRate: fps },
+        video: { codec: chosenCodec.webmMux, width, height, frameRate: fps },
         audio: includeAudio
           ? { codec: 'A_OPUS', numberOfChannels: 2, sampleRate: 48000 }
           : undefined,
@@ -110,31 +245,13 @@ async function exportWithWebCodecs(
     },
   });
 
-  const codecCandidates = isMp4
-    ? ['avc1.640028', 'avc1.4d002a', 'avc1.42001f']
-    : ['vp09.00.10.08', 'vp8'];
-
-  let chosenCodec = codecCandidates[0];
-  for (const candidate of codecCandidates) {
-    const support = await VideoEncoder.isConfigSupported({
-      codec: candidate,
-      width,
-      height,
-      bitrate,
-      framerate: fps,
-    });
-    if (support.supported) {
-      chosenCodec = candidate;
-      break;
-    }
-  }
-
   videoEncoder.configure({
-    codec: chosenCodec,
+    codec: chosenCodec.webcodec,
     width,
     height,
     bitrate,
     framerate: fps,
+    hardwareAcceleration: chosenHw,
   });
 
   if (includeAudio && audioBuffer) {
@@ -148,64 +265,63 @@ async function exportWithWebCodecs(
       },
     });
 
-    const audioCodec = isMp4 ? 'mp4a.40.2' : 'opus';
-    const audioSupport = await AudioEncoder.isConfigSupported({
+    audioEncoder.configure({
       codec: audioCodec,
       numberOfChannels: 2,
       sampleRate: 48000,
       bitrate: 128_000,
     });
 
-    if (audioSupport.supported) {
-      audioEncoder.configure({
-        codec: audioCodec,
-        numberOfChannels: 2,
-        sampleRate: 48000,
-        bitrate: 128_000,
-      });
+    const left = audioBuffer.getChannelData(0);
+    const right = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : left;
+    const chunkFrames = 4800;
 
-      const left = audioBuffer.getChannelData(0);
-      const right = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : left;
-      const chunkFrames = 4800;
-
-      for (let offset = 0; offset < audioBuffer.length; offset += chunkFrames) {
-        if (signal?.aborted) {
-          audioEncoder.close();
-          videoEncoder.close();
-          throw new Error('Export cancelled');
-        }
-        const len = Math.min(chunkFrames, audioBuffer.length - offset);
-        const planar = new Float32Array(len * 2);
-        planar.set(left.subarray(offset, offset + len), 0);
-        planar.set(right.subarray(offset, offset + len), len);
-
-        const audioData = new AudioData({
-          format: 'f32-planar',
-          sampleRate: 48000,
-          numberOfFrames: len,
-          numberOfChannels: 2,
-          timestamp: Math.round((offset / 48000) * 1_000_000),
-          data: planar,
-        });
-        audioEncoder.encode(audioData);
-        audioData.close();
+    for (let offset = 0; offset < audioBuffer.length; offset += chunkFrames) {
+      if (signal?.aborted) {
+        audioEncoder.close();
+        videoEncoder.close();
+        throw new Error('Export cancelled');
       }
-      await audioEncoder.flush();
-      audioEncoder.close();
+      if (encoderError) {
+        audioEncoder.close();
+        videoEncoder.close();
+        throw encoderError;
+      }
+      const len = Math.min(chunkFrames, audioBuffer.length - offset);
+      const planar = new Float32Array(len * 2);
+      planar.set(left.subarray(offset, offset + len), 0);
+      planar.set(right.subarray(offset, offset + len), len);
+
+      const audioData = new AudioData({
+        format: 'f32-planar',
+        sampleRate: 48000,
+        numberOfFrames: len,
+        numberOfChannels: 2,
+        timestamp: Math.round((offset / 48000) * 1_000_000),
+        data: planar,
+      });
+      audioEncoder.encode(audioData);
+      audioData.close();
     }
+    await audioEncoder.flush();
+    audioEncoder.close();
   }
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  const startPerf = performance.now();
 
   for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
     if (signal?.aborted) {
       videoEncoder.close();
       throw new Error('Export cancelled');
     }
-    if (encoderError) throw encoderError;
+    if (encoderError) {
+      videoEncoder.close();
+      throw encoderError;
+    }
 
     const timestampSec = frameIdx / fps;
 
@@ -216,9 +332,16 @@ async function exportWithWebCodecs(
         timestampSec >= c.startTime &&
         timestampSec < c.startTime + c.duration
     );
-    for (const vc of activeVideoClips) {
-      const localT = timestampSec - vc.startTime;
-      await mediaPool.seekVideo(vc.mediaId!, vc.sourceStart + localT * vc.speed);
+    if (activeVideoClips.length > 0) {
+      await Promise.all(
+        activeVideoClips.map(async (vc) => {
+          const vid = mediaPool.getVideo(vc.mediaId!);
+          if (!vid) return;
+          const localT = timestampSec - vc.startTime;
+          await fastSeekVideo(vid, vc.sourceStart + localT * vc.speed);
+          mediaPool.cacheVideoFrame(vc.mediaId!, vid);
+        })
+      );
     }
 
     renderFrameToCanvas(ctx, project, timestampSec, mediaPool, {
@@ -231,20 +354,34 @@ async function exportWithWebCodecs(
       duration: Math.round((1 / fps) * 1_000_000),
     });
 
-    while (videoEncoder.encodeQueueSize > 8) {
-      await new Promise((r) => setTimeout(r, 8));
+    let waitSpins = 0;
+    while (videoEncoder.encodeQueueSize > 10 && waitSpins < 400) {
+      if (signal?.aborted) {
+        videoFrame.close();
+        videoEncoder.close();
+        throw new Error('Export cancelled');
+      }
+      if (encoderError) {
+        videoFrame.close();
+        videoEncoder.close();
+        throw encoderError;
+      }
+      await new Promise((r) => setTimeout(r, 6));
+      waitSpins++;
     }
 
     videoEncoder.encode(videoFrame, { keyFrame: frameIdx % (fps * 2) === 0 });
     videoFrame.close();
 
-    if (frameIdx % 4 === 0 || frameIdx === totalFrames - 1) {
+    if (frameIdx % 3 === 0 || frameIdx === totalFrames - 1) {
+      const elapsedSec = Math.max(0.1, (performance.now() - startPerf) / 1000);
+      const speedFps = Math.round((frameIdx + 1) / elapsedSec);
       onProgress({
         phase: 'video',
-        progress: 0.1 + (frameIdx / totalFrames) * 0.85,
+        progress: 0.08 + ((frameIdx + 1) / totalFrames) * 0.87,
         currentFrame: frameIdx + 1,
         totalFrames,
-        message: `Encoding frame ${frameIdx + 1} / ${totalFrames}...`,
+        message: `Encoding ${frameIdx + 1} / ${totalFrames} (${speedFps} fps)...`,
       });
       await new Promise((r) => setTimeout(r, 0));
     }
@@ -255,11 +392,12 @@ async function exportWithWebCodecs(
     progress: 0.96,
     currentFrame: totalFrames,
     totalFrames,
-    message: `Finalizing ${options.format.toUpperCase()} container...`,
+    message: `Finalizing ${options.format.toUpperCase()}...`,
   });
 
   await videoEncoder.flush();
   videoEncoder.close();
+  mediaPool.pauseAll();
 
   if (mp4Muxer) {
     mp4Muxer.finalize();
@@ -284,14 +422,14 @@ async function exportWithMediaRecorder(
   if (duration <= 0) {
     throw new Error('Timeline is empty.');
   }
-  const { width, height } = getTargetDimensions(project, options.resolution);
+  const { width, height } = getTargetDimensions(project, assets, options.resolution);
   const fps = options.fps;
   const totalFrames = Math.max(1, Math.ceil(duration * fps));
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { alpha: false })!;
   const mediaPool = new MediaPool();
   mediaPool.syncAssets(assets);
 
@@ -302,6 +440,7 @@ async function exportWithMediaRecorder(
   let audioSrc: AudioBufferSourceNode | null = null;
   if (audioBuf) {
     audioCtx = new AudioContext();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
     const dest = audioCtx.createMediaStreamDestination();
     audioSrc = audioCtx.createBufferSource();
     audioSrc.buffer = audioBuf;
@@ -332,7 +471,7 @@ async function exportWithMediaRecorder(
     recorder.onerror = () => reject(new Error('MediaRecorder encountered an error'));
   });
 
-  recorder.start(200);
+  recorder.start(250);
   audioSrc?.start(0);
 
   const startPerf = performance.now();
@@ -340,6 +479,7 @@ async function exportWithMediaRecorder(
     if (signal?.aborted) {
       recorder.stop();
       audioCtx?.close();
+      mediaPool.pauseAll();
       throw new Error('Export cancelled');
     }
     const elapsed = (performance.now() - startPerf) / 1000;
@@ -355,7 +495,7 @@ async function exportWithMediaRecorder(
       progress: Math.min(0.95, elapsed / duration),
       currentFrame: frameNum,
       totalFrames,
-      message: `Recording real-time stream (${elapsed.toFixed(1)}s / ${duration.toFixed(1)}s)...`,
+      message: `Recording (${elapsed.toFixed(1)}s / ${duration.toFixed(1)}s)...`,
     });
     await new Promise((r) => requestAnimationFrame(r));
   }

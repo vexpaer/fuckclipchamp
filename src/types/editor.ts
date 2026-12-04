@@ -165,7 +165,7 @@ export interface Project {
 
 export interface ExportOptions {
   format: 'mp4' | 'webm';
-  resolution: '480p' | '720p' | '1080p';
+  resolution: 'native' | '480p' | '720p' | '1080p';
   fps: 24 | 30 | 60;
   bitrateMbps: number;
   engine: 'webcodecs' | 'mediarecorder';

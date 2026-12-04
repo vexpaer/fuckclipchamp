@@ -319,7 +319,7 @@ async function generateDemoSceneBlob(
 
 export async function createDemoMediaFiles(): Promise<File[]> {
   const [scene1, scene2, pipCard] = await Promise.all([
-    generateDemoSceneBlob('CutFree Studio', '100% Local Browser Video Editor', ['#1e1b4b', '#4c1d95', '#7c3aed']),
+    generateDemoSceneBlob('Cut Studio', '100% Local Browser Video Editor', ['#1e1b4b', '#4c1d95', '#7c3aed']),
     generateDemoSceneBlob('WebCodecs Export', 'MP4 & WebM • Zero Uploads • Open Source', ['#0f172a', '#0e7490', '#06b6d4']),
     generateDemoSceneBlob('PiP Layer', 'Drag & Animate with Keyframes', ['#450a0a', '#9f1239', '#f43f5e']),
   ]);

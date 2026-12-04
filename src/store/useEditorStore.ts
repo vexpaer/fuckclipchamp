@@ -43,11 +43,7 @@ export function createDefaultProject(name = 'Untitled Project'): Project {
     fps: 30,
     backgroundColor: '#000000',
     tracks: [
-      { id: uid('trk'), name: 'Subtitles', type: 'subtitle', muted: false, hidden: false, locked: false, height: 42 },
-      { id: uid('trk'), name: 'Text & Overlays', type: 'overlay', muted: false, hidden: false, locked: false, height: 48 },
-      { id: uid('trk'), name: 'Video 2 (PiP)', type: 'video', muted: false, hidden: false, locked: false, height: 58 },
       { id: uid('trk'), name: 'Video 1', type: 'video', muted: false, hidden: false, locked: false, height: 64 },
-      { id: uid('trk'), name: 'Audio 1', type: 'audio', muted: false, hidden: false, locked: false, height: 52 },
     ],
     clips: [],
     createdAt: now,
@@ -128,6 +124,7 @@ interface EditorState {
   duplicateSelectedClip: () => void;
   deleteSelectedClip: () => void;
   deleteClip: (clipId: string) => void;
+  closeGap: (trackId: string, gapStart: number, gapEnd: number) => void;
   detachAudioFromClip: (clipId: string) => void;
 
   upsertKeyframeAtPlayhead: (clipId: string, easing?: EasingType) => void;
@@ -326,14 +323,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (assets.length < 4) return;
 
     const [intro, feature, pip, audio] = assets;
-    const { project } = get();
-    const videoTracks = project.tracks.filter((t) => t.type === 'video');
-    const overlayTrack = project.tracks.find((t) => t.type === 'overlay') || project.tracks[0];
-    const subtitleTrack = project.tracks.find((t) => t.type === 'subtitle') || project.tracks[0];
-    const audioTrack = project.tracks.find((t) => t.type === 'audio') || project.tracks[project.tracks.length - 1];
-
-    const v1 = videoTracks[videoTracks.length - 1] || project.tracks[0];
-    const v2 = videoTracks[0] || v1;
+    const subtitleTrack: Track = { id: uid('trk'), name: 'Subtitles', type: 'subtitle', muted: false, hidden: false, locked: false, height: 42 };
+    const overlayTrack: Track = { id: uid('trk'), name: 'Overlay 1', type: 'overlay', muted: false, hidden: false, locked: false, height: 48 };
+    const v2: Track = { id: uid('trk'), name: 'Video 2 (PiP)', type: 'video', muted: false, hidden: false, locked: false, height: 56 };
+    const v1: Track = { id: uid('trk'), name: 'Video 1', type: 'video', muted: false, hidden: false, locked: false, height: 64 };
+    const audioTrack: Track = { id: uid('trk'), name: 'Audio 1', type: 'audio', muted: false, hidden: false, locked: false, height: 52 };
 
     get().pushHistory();
     const demoClips: Clip[] = [
@@ -415,7 +409,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         id: uid('clip'),
         trackId: overlayTrack.id,
         type: 'text',
-        name: 'Title: CutFree',
+        name: 'Title: Cut',
         startTime: 0.4,
         duration: 3.2,
         sourceStart: 0,
@@ -543,7 +537,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => ({
       project: {
         ...s.project,
-        name: 'CutFree Demo Project',
+        name: 'Cut Demo Project',
+        tracks: [subtitleTrack, overlayTrack, v2, v1, audioTrack],
         clips: demoClips,
       },
       currentTime: 0,
@@ -695,10 +690,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const { project, currentTime } = get();
 
     let track = project.tracks.find((t) => t.id === targetTrackId);
+    let nextTracks = project.tracks;
     if (!track) {
       const desiredType: TrackType = asset.type === 'audio' ? 'audio' : 'video';
       const matching = project.tracks.filter((t) => t.type === desiredType && !t.locked);
-      track = matching[matching.length - 1] || project.tracks[0];
+      if (matching.length > 0) {
+        track = matching[matching.length - 1];
+      } else {
+        track = {
+          id: uid('trk'),
+          name: desiredType === 'audio' ? 'Audio 1' : 'Video 1',
+          type: desiredType,
+          muted: false,
+          hidden: false,
+          locked: false,
+          height: desiredType === 'audio' ? 52 : 64,
+        };
+        nextTracks = desiredType === 'audio' ? [...project.tracks, track] : [track, ...project.tracks];
+      }
     }
     if (!track) return;
 
@@ -734,7 +743,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
 
     set((s) => ({
-      project: { ...s.project, clips: [...s.project.clips, newClip] },
+      project: { ...s.project, tracks: nextTracks, clips: [...s.project.clips, newClip] },
       selectedClipId: newClip.id,
     }));
     get().scheduleSave();
@@ -742,11 +751,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   addTextClip: (preset, content) => {
     const { project, currentTime } = get();
-    const track =
-      project.tracks.find((t) => t.type === 'overlay' && !t.locked) ||
-      project.tracks.find((t) => t.type === 'video' && !t.locked) ||
-      project.tracks[0];
-    if (!track) return;
+    let track = project.tracks.find((t) => t.type === 'overlay' && !t.locked);
+    let nextTracks = project.tracks;
+    if (!track) {
+      track = { id: uid('trk'), name: 'Overlay 1', type: 'overlay', muted: false, hidden: false, locked: false, height: 48 };
+      nextTracks = [track, ...project.tracks];
+    }
 
     const presets: Record<NonNullable<TextStyle['preset']>, { text: TextStyle; y: number; name: string }> = {
       headline: {
@@ -867,7 +877,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
 
     set((s) => ({
-      project: { ...s.project, clips: [...s.project.clips, newClip] },
+      project: { ...s.project, tracks: nextTracks, clips: [...s.project.clips, newClip] },
       selectedClipId: newClip.id,
     }));
     get().scheduleSave();
@@ -875,9 +885,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   addSubtitleClip: (text: string, startTime?: number, duration = 3) => {
     const { project, currentTime } = get();
-    const track =
-      project.tracks.find((t) => t.type === 'subtitle' && !t.locked) || project.tracks[0];
-    if (!track) return;
+    let track = project.tracks.find((t) => t.type === 'subtitle' && !t.locked);
+    let nextTracks = project.tracks;
+    if (!track) {
+      track = { id: uid('trk'), name: 'Subtitles', type: 'subtitle', muted: false, hidden: false, locked: false, height: 42 };
+      nextTracks = [track, ...project.tracks];
+    }
 
     get().pushHistory();
     const newClip: Clip = {
@@ -917,7 +930,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
 
     set((s) => ({
-      project: { ...s.project, clips: [...s.project.clips, newClip] },
+      project: { ...s.project, tracks: nextTracks, clips: [...s.project.clips, newClip] },
       selectedClipId: newClip.id,
     }));
     get().scheduleSave();
@@ -927,9 +940,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const cues = parseSubtitles(raw);
     if (cues.length === 0) return 0;
     const { project } = get();
-    const track =
-      project.tracks.find((t) => t.type === 'subtitle' && !t.locked) || project.tracks[0];
-    if (!track) return 0;
+    let track = project.tracks.find((t) => t.type === 'subtitle' && !t.locked);
+    let nextTracks = project.tracks;
+    if (!track) {
+      track = { id: uid('trk'), name: 'Subtitles', type: 'subtitle', muted: false, hidden: false, locked: false, height: 42 };
+      nextTracks = [track, ...project.tracks];
+    }
 
     get().pushHistory();
     const newClips: Clip[] = cues.map((cue, idx) => ({
@@ -969,7 +985,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }));
 
     set((s) => ({
-      project: { ...s.project, clips: [...s.project.clips, ...newClips] },
+      project: { ...s.project, tracks: nextTracks, clips: [...s.project.clips, ...newClips] },
     }));
     get().scheduleSave();
     get().showToast(`Imported ${newClips.length} subtitle cues`);
@@ -978,9 +994,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   addShapeClip: (kind: ShapeKind, label?: string) => {
     const { project, currentTime } = get();
-    const track =
-      project.tracks.find((t) => t.type === 'overlay' && !t.locked) || project.tracks[0];
-    if (!track) return;
+    let track = project.tracks.find((t) => t.type === 'overlay' && !t.locked);
+    let nextTracks = project.tracks;
+    if (!track) {
+      track = { id: uid('trk'), name: 'Overlay 1', type: 'overlay', muted: false, hidden: false, locked: false, height: 48 };
+      nextTracks = [track, ...project.tracks];
+    }
 
     const defaults: Record<ShapeKind, { fill: string; stroke: string; sw: number; w: number; h: number }> = {
       rect: { fill: '#7c5cff', stroke: '#ffffff', sw: 0, w: 320, h: 180 },
@@ -1024,7 +1043,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
 
     set((s) => ({
-      project: { ...s.project, clips: [...s.project.clips, newClip] },
+      project: { ...s.project, tracks: nextTracks, clips: [...s.project.clips, newClip] },
       selectedClipId: newClip.id,
     }));
     get().scheduleSave();
@@ -1138,6 +1157,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     get().scheduleSave();
   },
 
+  closeGap: (trackId: string, gapStart: number, gapEnd: number) => {
+    const delta = gapEnd - gapStart;
+    if (delta <= 0.01) return;
+    get().pushHistory();
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.trackId === trackId && c.startTime >= gapEnd - 0.01
+            ? { ...c, startTime: Math.max(0, Number((c.startTime - delta).toFixed(3))) }
+            : c
+        ),
+      },
+    }));
+    get().scheduleSave();
+  },
+
   detachAudioFromClip: (clipId: string) => {
     const { project } = get();
     const clip = project.clips.find((c) => c.id === clipId);
@@ -1145,8 +1181,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       get().showToast('Select a video clip to detach audio');
       return;
     }
-    const audioTrack = project.tracks.find((t) => t.type === 'audio' && !t.locked);
-    if (!audioTrack) return;
+    let audioTrack = project.tracks.find((t) => t.type === 'audio' && !t.locked);
+    let nextTracks = project.tracks;
+    if (!audioTrack) {
+      audioTrack = { id: uid('trk'), name: 'Audio 1', type: 'audio', muted: false, hidden: false, locked: false, height: 52 };
+      nextTracks = [...project.tracks, audioTrack];
+    }
 
     get().pushHistory();
     const detached: Clip = {
@@ -1161,6 +1201,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => ({
       project: {
         ...s.project,
+        tracks: nextTracks,
         clips: [
           ...s.project.clips.map((c) => (c.id === clipId ? { ...c, muted: true } : c)),
           detached,

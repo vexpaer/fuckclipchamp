@@ -1,7 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Cpu, Download, Loader2, X } from 'lucide-react';
 import { ExportOptions, ExportProgress } from '../types/editor';
-import { exportProject, supportsWebCodecs } from '../engine/exporter';
+import {
+  detectNativeExportSpec,
+  exportProject,
+  supportsWebCodecs,
+} from '../engine/exporter';
 import { useEditorStore } from '../store/useEditorStore';
 import { formatDuration, getProjectDuration } from '../utils/timeline';
 import { translations } from '../i18n/translations';
@@ -11,14 +15,30 @@ export const ExportModal: React.FC = () => {
   const t = translations[locale];
   const webCodecsReady = supportsWebCodecs();
 
+  const nativeSpec = useMemo(
+    () => detectNativeExportSpec(project, mediaAssets),
+    [project, mediaAssets]
+  );
+
   const [options, setOptions] = useState<ExportOptions>({
     format: 'mp4',
-    resolution: '720p',
-    fps: 30,
+    resolution: nativeSpec.matchedPreset || 'native',
+    fps: nativeSpec.nativeFps,
     bitrateMbps: 6,
     engine: webCodecsReady ? 'webcodecs' : 'mediarecorder',
-    filename: project.name.replace(/[^a-z0-9-_ ]/gi, '_').trim() || 'cutfree-export',
+    filename: project.name.replace(/[^a-z0-9-_ \u4e00-\u9fa5]/gi, '_').trim() || 'cut-export',
   });
+
+  useEffect(() => {
+    if (exportModalOpen) {
+      setOptions((prev) => ({
+        ...prev,
+        resolution: nativeSpec.matchedPreset || 'native',
+        fps: nativeSpec.nativeFps,
+        filename: project.name.replace(/[^a-z0-9-_ \u4e00-\u9fa5]/gi, '_').trim() || 'cut-export',
+      }));
+    }
+  }, [exportModalOpen, nativeSpec.matchedPreset, nativeSpec.nativeFps, project.name]);
 
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -130,14 +150,25 @@ export const ExportModal: React.FC = () => {
                 onChange={(e) =>
                   setOptions({
                     ...options,
-                    resolution: e.target.value as '480p' | '720p' | '1080p',
+                    resolution: e.target.value as ExportOptions['resolution'],
                   })
                 }
                 className="w-full bg-studio-bg border border-studio-border rounded-lg px-3 py-2 text-white"
               >
-                <option value="480p">480p SD</option>
-                <option value="720p">720p HD</option>
-                <option value="1080p">1080p Full HD</option>
+                {!nativeSpec.matchedPreset && (
+                  <option value="native">
+                    {nativeSpec.width}×{nativeSpec.height} {t.nativeTag}
+                  </option>
+                )}
+                <option value="480p">
+                  480p SD {nativeSpec.matchedPreset === '480p' ? t.nativeTag : ''}
+                </option>
+                <option value="720p">
+                  720p HD {nativeSpec.matchedPreset === '720p' ? t.nativeTag : ''}
+                </option>
+                <option value="1080p">
+                  1080p Full HD {nativeSpec.matchedPreset === '1080p' ? t.nativeTag : ''}
+                </option>
               </select>
             </div>
           </div>
@@ -153,9 +184,9 @@ export const ExportModal: React.FC = () => {
                 }
                 className="w-full bg-studio-bg border border-studio-border rounded-lg px-3 py-2 text-white"
               >
-                <option value={24}>24 FPS</option>
-                <option value={30}>30 FPS</option>
-                <option value={60}>60 FPS</option>
+                <option value={24}>24 FPS {nativeSpec.nativeFps === 24 ? t.nativeTag : ''}</option>
+                <option value={30}>30 FPS {nativeSpec.nativeFps === 30 ? t.nativeTag : ''}</option>
+                <option value={60}>60 FPS {nativeSpec.nativeFps === 60 ? t.nativeTag : ''}</option>
               </select>
             </div>
 
@@ -170,7 +201,7 @@ export const ExportModal: React.FC = () => {
                 className="w-full bg-studio-bg border border-studio-border rounded-lg px-3 py-2 text-white"
               >
                 <option value={3}>3 Mbps</option>
-                <option value={6}>6 Mbps</option>
+                <option value={6}>6 Mbps {t.nativeTag}</option>
                 <option value={12}>12 Mbps</option>
               </select>
             </div>

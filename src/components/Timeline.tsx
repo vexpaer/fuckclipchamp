@@ -6,19 +6,24 @@ import {
   Lock,
   Magnet,
   Music,
+  Music2,
   Plus,
+  Redo2,
+  RotateCcw,
   Scissors,
   Trash2,
+  Undo2,
   Unlock,
   Volume2,
   VolumeX,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { Clip, Track } from '../types/editor';
+import { Clip, DEFAULT_TRANSFORM, Track } from '../types/editor';
 import { useEditorStore } from '../store/useEditorStore';
 import { formatDuration, getProjectDuration, snapTime } from '../utils/timeline';
 import { translations } from '../i18n/translations';
+import { ContextMenu, ContextMenuItem } from './ContextMenu';
 
 type DragMode =
   | {
@@ -44,6 +49,29 @@ type DragMode =
       startClientX: number;
     };
 
+interface GapInterval {
+  start: number;
+  end: number;
+}
+
+function computeTrackGaps(clips: Clip[]): GapInterval[] {
+  if (clips.length === 0) return [];
+  const sorted = [...clips].sort((a, b) => a.startTime - b.startTime);
+  const gaps: GapInterval[] = [];
+  if (sorted[0].startTime > 0.15) {
+    gaps.push({ start: 0, end: sorted[0].startTime });
+  }
+  let maxEnd = sorted[0].startTime + sorted[0].duration;
+  for (let i = 1; i < sorted.length; i++) {
+    const c = sorted[i];
+    if (c.startTime - maxEnd > 0.15) {
+      gaps.push({ start: maxEnd, end: c.startTime });
+    }
+    maxEnd = Math.max(maxEnd, c.startTime + c.duration);
+  }
+  return gaps;
+}
+
 export const Timeline: React.FC = () => {
   const {
     locale,
@@ -53,6 +81,8 @@ export const Timeline: React.FC = () => {
     currentTime,
     zoom,
     snapEnabled,
+    past,
+    future,
     setCurrentTime,
     setIsPlaying,
     setZoom,
@@ -66,9 +96,15 @@ export const Timeline: React.FC = () => {
     addMediaClipToTimeline,
     moveClip,
     trimClip,
+    updateClip,
     splitSelectedAtPlayhead,
     duplicateSelectedClip,
     deleteSelectedClip,
+    deleteClip,
+    detachAudioFromClip,
+    closeGap,
+    undo,
+    redo,
     pushHistory,
     importFiles,
   } = useEditorStore();
@@ -77,8 +113,13 @@ export const Timeline: React.FC = () => {
   const timelineSectionRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [dragState, setDragState] = useState<DragMode | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    items: ContextMenuItem[];
+  } | null>(null);
 
-  // Intercept Ctrl/Cmd + Mouse Wheel globally to zoom timeline tracks (leaving Ctrl +/- for browser UI zoom)
   useEffect(() => {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
@@ -116,7 +157,6 @@ export const Timeline: React.FC = () => {
     window.addEventListener('wheel', onWheel, { passive: false });
     return () => window.removeEventListener('wheel', onWheel);
   }, []);
-  const [scrubbing, setScrubbing] = useState(false);
 
   const assetMap = useMemo(
     () => new Map(mediaAssets.map((a) => [a.id, a])),
@@ -165,6 +205,7 @@ export const Timeline: React.FC = () => {
   };
 
   const startClipDrag = (e: React.PointerEvent, clip: Clip, mode: 'move' | 'trim-left' | 'trim-right') => {
+    if (e.button !== 0) return;
     e.stopPropagation();
     const track = project.tracks.find((tr) => tr.id === clip.trackId);
     if (track?.locked) return;
@@ -269,8 +310,125 @@ export const Timeline: React.FC = () => {
     }
   };
 
+  const openClipContextMenu = (e: React.MouseEvent, clip: Clip) => {
+    e.preventDefault();
+    e.stopPropagation();
+    selectClip(clip.id);
+    const items: ContextMenuItem[] = [
+      {
+        id: 'split',
+        label: t.ctxSplit,
+        shortcut: 'S',
+        icon: <Scissors className="w-3.5 h-3.5" />,
+        onClick: () => splitSelectedAtPlayhead(),
+      },
+      {
+        id: 'dup',
+        label: t.ctxDuplicate,
+        shortcut: 'Ctrl+D',
+        icon: <Copy className="w-3.5 h-3.5" />,
+        onClick: () => duplicateSelectedClip(),
+      },
+    ];
+
+    if (clip.type === 'video' || clip.type === 'audio') {
+      items.push({
+        id: 'mute',
+        label: clip.muted ? t.ctxUnmute : t.ctxMute,
+        icon: clip.muted ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />,
+        onClick: () => updateClip(clip.id, { muted: !clip.muted }, true),
+      });
+    }
+
+    if (clip.type === 'video') {
+      items.push({
+        id: 'detach',
+        label: t.ctxDetachAudio,
+        icon: <Music2 className="w-3.5 h-3.5" />,
+        onClick: () => detachAudioFromClip(clip.id),
+      });
+    }
+
+    if (clip.type !== 'audio') {
+      items.push({
+        id: 'reset-tr',
+        label: t.ctxResetTransform,
+        icon: <RotateCcw className="w-3.5 h-3.5" />,
+        onClick: () => updateClip(clip.id, { transform: { ...DEFAULT_TRANSFORM } }, true),
+      });
+    }
+
+    items.push({
+      id: 'delete',
+      label: t.ctxDelete,
+      shortcut: 'Del',
+      danger: true,
+      dividerBefore: true,
+      icon: <Trash2 className="w-3.5 h-3.5" />,
+      onClick: () => deleteClip(clip.id),
+    });
+
+    setContextMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
+  const openTrackContextMenu = (e: React.MouseEvent, track: Track, gap?: GapInterval) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const items: ContextMenuItem[] = [];
+    if (gap) {
+      items.push({
+        id: 'del-gap',
+        label: t.ctxDeleteGap,
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        onClick: () => closeGap(track.id, gap.start, gap.end),
+      });
+    }
+    items.push(
+      {
+        id: 'add-v',
+        label: t.ctxAddVideoTrack,
+        dividerBefore: Boolean(gap),
+        icon: <Plus className="w-3.5 h-3.5 text-indigo-400" />,
+        onClick: () => addTrack('video'),
+      },
+      {
+        id: 'add-o',
+        label: t.ctxAddOverlayTrack,
+        icon: <Plus className="w-3.5 h-3.5 text-purple-400" />,
+        onClick: () => addTrack('overlay'),
+      },
+      {
+        id: 'add-a',
+        label: t.ctxAddAudioTrack,
+        icon: <Plus className="w-3.5 h-3.5 text-emerald-400" />,
+        onClick: () => addTrack('audio'),
+      },
+      {
+        id: 'undo',
+        label: t.undo,
+        shortcut: 'Ctrl+Z',
+        dividerBefore: true,
+        disabled: past.length === 0,
+        icon: <Undo2 className="w-3.5 h-3.5" />,
+        onClick: () => undo(),
+      },
+      {
+        id: 'redo',
+        label: t.redo,
+        shortcut: 'Ctrl+Y',
+        disabled: future.length === 0,
+        icon: <Redo2 className="w-3.5 h-3.5" />,
+        onClick: () => redo(),
+      }
+    );
+    setContextMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
   return (
-    <section ref={timelineSectionRef} className="h-72 bg-studio-surface border-t border-studio-border flex flex-col shrink-0 select-none">
+    <section
+      ref={timelineSectionRef}
+      className="h-72 bg-studio-surface border-t border-studio-border flex flex-col shrink-0 select-none"
+    >
       <div className="h-10 px-3 border-b border-studio-border flex items-center justify-between gap-2 bg-studio-panel/60">
         <div className="flex items-center gap-1.5">
           <button
@@ -453,6 +611,8 @@ export const Timeline: React.FC = () => {
 
             {project.tracks.map((track) => {
               const trackClips = project.clips.filter((c) => c.trackId === track.id);
+              const gaps = track.locked ? [] : computeTrackGaps(trackClips);
+
               return (
                 <div
                   key={track.id}
@@ -460,10 +620,37 @@ export const Timeline: React.FC = () => {
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => handleTrackDrop(e, track)}
                   onClick={() => selectClip(null)}
+                  onContextMenu={(e) => openTrackContextMenu(e, track)}
                   className={`relative border-b border-studio-border/60 ${
                     track.locked ? 'bg-studio-bg/80 opacity-65' : 'hover:bg-studio-panel/30'
                   }`}
                 >
+                  {gaps.map((gap) => {
+                    const gapLeft = gap.start * zoom;
+                    const gapWidth = (gap.end - gap.start) * zoom;
+                    if (gapWidth < 26) return null;
+                    return (
+                      <div
+                        key={`gap_${gap.start}_${gap.end}`}
+                        style={{ left: gapLeft, width: gapWidth }}
+                        onContextMenu={(e) => openTrackContextMenu(e, track, gap)}
+                        className="group/gap absolute top-1.5 bottom-1.5 rounded-md border border-dashed border-transparent hover:border-studio-accent/50 hover:bg-studio-accent/10 flex items-center justify-center transition z-[5]"
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeGap(track.id, gap.start, gap.end);
+                          }}
+                          title={t.deleteGap}
+                          className="opacity-0 group-hover/gap:opacity-100 scale-90 group-hover/gap:scale-100 transition p-1.5 rounded-full bg-studio-elevated hover:bg-rose-600 text-slate-200 hover:text-white border border-studio-border shadow-md"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
                   {trackClips.map((clip) => {
                     const left = clip.startTime * zoom;
                     const width = Math.max(24, clip.duration * zoom);
@@ -484,8 +671,9 @@ export const Timeline: React.FC = () => {
                           e.stopPropagation();
                           selectClip(clip.id);
                         }}
+                        onContextMenu={(e) => openClipContextMenu(e, clip)}
                         className={`absolute top-1.5 bottom-1.5 rounded-md border overflow-hidden cursor-grab active:cursor-grabbing flex flex-col justify-between transition-shadow ${
-                          isSelected ? 'ring-2 ring-studio-accent shadow-lg z-10' : 'z-0'
+                          isSelected ? 'ring-2 ring-studio-accent shadow-lg z-10' : 'z-[6]'
                         }`}
                       >
                         {asset?.thumbnailUrl && (
@@ -559,6 +747,15 @@ export const Timeline: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </section>
   );
 };
