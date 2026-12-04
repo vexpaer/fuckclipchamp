@@ -200,6 +200,7 @@ export function renderFrameToCanvas(
     selectedClipId?: string | null;
     isPlaying?: boolean;
     outBounds?: RenderedClipBounds[];
+    videoFrameOverrides?: Map<string, VideoFrame>;
   }
 ): void {
   const { width, height } = ctx.canvas;
@@ -257,6 +258,15 @@ export function renderFrameToCanvas(
       let drawH = height * effScale;
 
       if (clip.type === 'video' && clip.mediaId) {
+        const overrideFrame = options?.videoFrameOverrides?.get(clip.id);
+        if (overrideFrame) {
+          const vw = overrideFrame.displayWidth || overrideFrame.codedWidth || project.width;
+          const vh = overrideFrame.displayHeight || overrideFrame.codedHeight || project.height;
+          const fit = Math.min(width / vw, height / vh);
+          drawW = vw * fit * effScale;
+          drawH = vh * fit * effScale;
+          ctx.drawImage(overrideFrame, -drawW / 2, -drawH / 2, drawW, drawH);
+        } else {
         activeVideoMediaIds.add(clip.mediaId);
         const video = mediaPool.getVideo(clip.mediaId);
         const desired = clip.sourceStart + localTime * clip.speed;
@@ -315,6 +325,7 @@ export function renderFrameToCanvas(
               }
             }
           }
+        }
         }
       } else if (clip.type === 'image' && clip.mediaId) {
         const img = mediaPool.getImage(clip.mediaId);

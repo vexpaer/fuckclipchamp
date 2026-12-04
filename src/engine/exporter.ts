@@ -4,6 +4,11 @@ import { ExportOptions, ExportProgress, MediaAsset, Project } from '../types/edi
 import { getProjectDuration } from '../utils/timeline';
 import { MediaPool, renderFrameToCanvas } from './compositor';
 import { renderOfflineAudio } from './audioEngine';
+import {
+  DemuxedVideoTrack,
+  demuxMp4VideoTrack,
+  SequentialVideoReader,
+} from './fastVideoDecoder';
 
 export function supportsWebCodecs(): boolean {
   return (
@@ -83,7 +88,7 @@ async function fastSeekVideo(video: HTMLVideoElement, targetTime: number): Promi
     const timer = setTimeout(() => {
       video.removeEventListener('seeked', onSeeked);
       resolve();
-    }, 140);
+    }, 120);
     const onSeeked = () => {
       clearTimeout(timer);
       video.removeEventListener('seeked', onSeeked);
@@ -123,7 +128,7 @@ async function exportWithWebCodecs(
     progress: 0.02,
     currentFrame: 0,
     totalFrames,
-    message: 'Preparing compositor & preloading media...',
+    message: 'Demuxing video tracks for hardware acceleration...',
   });
 
   const mediaPool = new MediaPool();
@@ -132,8 +137,18 @@ async function exportWithWebCodecs(
   const usedVideoIds = Array.from(
     new Set(project.clips.filter((c) => c.type === 'video' && c.mediaId).map((c) => c.mediaId!))
   );
+  const demuxedTracks = new Map<string, DemuxedVideoTrack>();
+
   await Promise.all(
     usedVideoIds.map(async (id) => {
+      const blob = mediaBlobs.get(id);
+      if (blob) {
+        const track = await demuxMp4VideoTrack(blob);
+        if (track) {
+          demuxedTracks.set(id, track);
+          return;
+        }
+      }
       const vid = mediaPool.getVideo(id);
       if (vid) await fastSeekVideo(vid, 0);
     })
@@ -307,85 +322,128 @@ async function exportWithWebCodecs(
     audioEncoder.close();
   }
 
+  const clipReaders = new Map<string, SequentialVideoReader>();
+  const closeAllReaders = () => {
+    for (const r of clipReaders.values()) r.close();
+    clipReaders.clear();
+  };
+
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d', { alpha: false })!;
   const startPerf = performance.now();
 
-  for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
-    if (signal?.aborted) {
-      videoEncoder.close();
-      throw new Error('Export cancelled');
-    }
-    if (encoderError) {
-      videoEncoder.close();
-      throw encoderError;
-    }
-
-    const timestampSec = frameIdx / fps;
-
-    const activeVideoClips = project.clips.filter(
-      (c) =>
-        c.type === 'video' &&
-        c.mediaId &&
-        timestampSec >= c.startTime &&
-        timestampSec < c.startTime + c.duration
-    );
-    if (activeVideoClips.length > 0) {
-      await Promise.all(
-        activeVideoClips.map(async (vc) => {
-          const vid = mediaPool.getVideo(vc.mediaId!);
-          if (!vid) return;
-          const localT = timestampSec - vc.startTime;
-          await fastSeekVideo(vid, vc.sourceStart + localT * vc.speed);
-          mediaPool.cacheVideoFrame(vc.mediaId!, vid);
-        })
-      );
-    }
-
-    renderFrameToCanvas(ctx, project, timestampSec, mediaPool, {
-      isPlaying: false,
-      selectedClipId: null,
-    });
-
-    const videoFrame = new VideoFrame(canvas, {
-      timestamp: Math.round(timestampSec * 1_000_000),
-      duration: Math.round((1 / fps) * 1_000_000),
-    });
-
-    let waitSpins = 0;
-    while (videoEncoder.encodeQueueSize > 10 && waitSpins < 400) {
+  try {
+    for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
       if (signal?.aborted) {
-        videoFrame.close();
-        videoEncoder.close();
         throw new Error('Export cancelled');
       }
       if (encoderError) {
-        videoFrame.close();
-        videoEncoder.close();
         throw encoderError;
       }
-      await new Promise((r) => setTimeout(r, 6));
-      waitSpins++;
-    }
 
-    videoEncoder.encode(videoFrame, { keyFrame: frameIdx % (fps * 2) === 0 });
-    videoFrame.close();
+      const timestampSec = frameIdx / fps;
+      const frameOverrides = new Map<string, VideoFrame>();
 
-    if (frameIdx % 3 === 0 || frameIdx === totalFrames - 1) {
-      const elapsedSec = Math.max(0.1, (performance.now() - startPerf) / 1000);
-      const speedFps = Math.round((frameIdx + 1) / elapsedSec);
-      onProgress({
-        phase: 'video',
-        progress: 0.08 + ((frameIdx + 1) / totalFrames) * 0.87,
-        currentFrame: frameIdx + 1,
-        totalFrames,
-        message: `Encoding ${frameIdx + 1} / ${totalFrames} (${speedFps} fps)...`,
+      const activeVideoClips = project.clips.filter(
+        (c) =>
+          c.type === 'video' &&
+          c.mediaId &&
+          timestampSec >= c.startTime &&
+          timestampSec < c.startTime + c.duration
+      );
+
+      const activeIds = new Set(activeVideoClips.map((c) => c.id));
+      for (const [cid, reader] of clipReaders.entries()) {
+        if (!activeIds.has(cid)) {
+          reader.close();
+          clipReaders.delete(cid);
+        }
+      }
+
+      if (activeVideoClips.length > 0) {
+        await Promise.all(
+          activeVideoClips.map(async (vc) => {
+            const localT = timestampSec - vc.startTime;
+            const sourceTime = vc.sourceStart + localT * vc.speed;
+            const demuxed = demuxedTracks.get(vc.mediaId!);
+
+            if (demuxed) {
+              let reader = clipReaders.get(vc.id);
+              if (!reader) {
+                reader = new SequentialVideoReader(demuxed, sourceTime);
+                clipReaders.set(vc.id, reader);
+              }
+              const vf = await reader.getFrameAt(sourceTime);
+              if (vf) {
+                frameOverrides.set(vc.id, vf);
+                return;
+              }
+            }
+
+            const vid = mediaPool.getVideo(vc.mediaId!);
+            if (vid) {
+              await fastSeekVideo(vid, sourceTime);
+              mediaPool.cacheVideoFrame(vc.mediaId!, vid);
+            }
+          })
+        );
+      }
+
+      renderFrameToCanvas(ctx, project, timestampSec, mediaPool, {
+        isPlaying: false,
+        selectedClipId: null,
+        videoFrameOverrides: frameOverrides,
       });
-      await new Promise((r) => setTimeout(r, 0));
+
+      const videoFrame = new VideoFrame(canvas, {
+        timestamp: Math.round(timestampSec * 1_000_000),
+        duration: Math.round((1 / fps) * 1_000_000),
+      });
+
+      let waitSpins = 0;
+      while (videoEncoder.encodeQueueSize > 16 && waitSpins < 400) {
+        if (signal?.aborted) {
+          videoFrame.close();
+          throw new Error('Export cancelled');
+        }
+        if (encoderError) {
+          videoFrame.close();
+          throw encoderError;
+        }
+        await new Promise((r) => setTimeout(r, 4));
+        waitSpins++;
+      }
+
+      videoEncoder.encode(videoFrame, { keyFrame: frameIdx % (fps * 2) === 0 });
+      videoFrame.close();
+
+      if (frameIdx % 6 === 0 || frameIdx === totalFrames - 1) {
+        const elapsedSec = Math.max(0.05, (performance.now() - startPerf) / 1000);
+        const speedFps = Math.round((frameIdx + 1) / elapsedSec);
+        onProgress({
+          phase: 'video',
+          progress: 0.08 + ((frameIdx + 1) / totalFrames) * 0.87,
+          currentFrame: frameIdx + 1,
+          totalFrames,
+          message: `Encoding ${frameIdx + 1} / ${totalFrames} (${speedFps} fps)...`,
+        });
+        await new Promise((r) => setTimeout(r, 0));
+      }
     }
+  } catch (err) {
+    closeAllReaders();
+    try {
+      videoEncoder.close();
+    } catch {
+      // ignore
+    }
+    mediaPool.pauseAll();
+    throw err;
   }
+
+  closeAllReaders();
 
   onProgress({
     phase: 'muxing',
