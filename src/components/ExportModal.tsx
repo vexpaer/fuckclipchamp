@@ -1,11 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Cpu, Download, Loader2, X } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import { ExportOptions, ExportProgress } from '../types/editor';
-import {
-  detectNativeExportSpec,
-  exportProject,
-  supportsWebCodecs,
-} from '../engine/exporter';
+import { detectNativeExportSpec, exportProject } from '../engine/exporter';
 import { useEditorStore } from '../store/useEditorStore';
 import { formatDuration, getProjectDuration } from '../utils/timeline';
 import { translations } from '../i18n/translations';
@@ -13,7 +9,6 @@ import { translations } from '../i18n/translations';
 export const ExportModal: React.FC = () => {
   const { locale, project, mediaAssets, mediaBlobs, exportModalOpen, setExportModalOpen } = useEditorStore();
   const t = translations[locale];
-  const webCodecsReady = supportsWebCodecs();
 
   const nativeSpec = useMemo(
     () => detectNativeExportSpec(project, mediaAssets),
@@ -25,7 +20,7 @@ export const ExportModal: React.FC = () => {
     resolution: nativeSpec.matchedPreset || 'native',
     fps: nativeSpec.nativeFps,
     bitrateMbps: 6,
-    engine: webCodecsReady ? 'webcodecs' : 'mediarecorder',
+    engine: 'webcodecs',
     filename: project.name.replace(/[^a-z0-9-_ \u4e00-\u9fa5]/gi, '_').trim() || 'cut-export',
   });
 
@@ -207,42 +202,6 @@ export const ExportModal: React.FC = () => {
             </div>
           </div>
 
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">{t.encodingEngine}</label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={exporting || !webCodecsReady}
-                onClick={() => setOptions({ ...options, engine: 'webcodecs' })}
-                className={`p-2 rounded-lg border text-left transition ${
-                  options.engine === 'webcodecs'
-                    ? 'bg-studio-accent/20 border-studio-accent text-white'
-                    : 'bg-studio-panel border-studio-border text-slate-400'
-                }`}
-              >
-                <div className="font-semibold flex items-center gap-1">
-                  <Cpu className="w-3.5 h-3.5" /> WebCodecs
-                </div>
-                <div className="text-[10px] opacity-80">
-                  {webCodecsReady ? t.webCodecsDesc : t.webCodecsUnsupported}
-                </div>
-              </button>
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={() => setOptions({ ...options, engine: 'mediarecorder' })}
-                className={`p-2 rounded-lg border text-left transition ${
-                  options.engine === 'mediarecorder'
-                    ? 'bg-studio-accent/20 border-studio-accent text-white'
-                    : 'bg-studio-panel border-studio-border text-slate-400'
-                }`}
-              >
-                <div className="font-semibold">MediaRecorder</div>
-                <div className="text-[10px] opacity-80">{t.mediaRecorderDesc}</div>
-              </button>
-            </div>
-          </div>
-
           {exporting && progress && (
             <div className="rounded-xl bg-studio-bg border border-studio-border p-3 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
@@ -311,3 +270,4 @@ export const ExportModal: React.FC = () => {
     </div>
   );
 };
+EOF

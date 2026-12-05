@@ -2,6 +2,7 @@ import { createFile, DataStream, Endianness } from 'mp4box';
 
 export interface DemuxedSample {
   timestampUs: number;
+  dtsUs: number;
   durationUs: number;
   isKey: boolean;
   data: Uint8Array;
@@ -15,7 +16,20 @@ export interface DemuxedVideoTrack {
   samples: DemuxedSample[];
 }
 
-function extractCodecDescription(mp4file: any, trackId: number): Uint8Array | undefined {
+export interface DemuxedAudioTrack {
+  codec: string;
+  sampleRate: number;
+  channelCount: number;
+  description?: Uint8Array;
+  samples: DemuxedSample[];
+}
+
+export interface DemuxedMp4Media {
+  video: DemuxedVideoTrack | null;
+  audio: DemuxedAudioTrack | null;
+}
+
+function extractVideoDescription(mp4file: any, trackId: number): Uint8Array | undefined {
   try {
     const trak = mp4file.getTrackById(trackId);
     const entries = trak?.mdia?.minf?.stbl?.stsd?.entries;
@@ -25,106 +39,166 @@ function extractCodecDescription(mp4file: any, trackId: number): Uint8Array | un
       if (box && typeof box.write === 'function') {
         const stream = new DataStream(undefined, 0, Endianness.BIG_ENDIAN);
         box.write(stream);
-        return new Uint8Array(stream.buffer, 8, Math.max(0, (stream as any).position - 8));
+        const len = Math.max(0, ((stream as any).position ?? stream.buffer.byteLength) - 8);
+        return new Uint8Array(stream.buffer, 8, len);
       }
     }
   } catch {
-    // ignore and let decoder try without description
+    // ignore
   }
   return undefined;
 }
 
-export async function demuxMp4VideoTrack(blob: Blob): Promise<DemuxedVideoTrack | null> {
-  if (typeof VideoDecoder === 'undefined' || typeof EncodedVideoChunk === 'undefined') {
-    return null;
+function extractAudioDescription(mp4file: any, trackId: number): Uint8Array | undefined {
+  try {
+    const trak = mp4file.getTrackById(trackId);
+    const entries = trak?.mdia?.minf?.stbl?.stsd?.entries;
+    if (!entries || entries.length === 0) return undefined;
+    for (const entry of entries) {
+      const esds = entry.esds;
+      if (esds?.esd?.descs) {
+        for (const d of esds.esd.descs) {
+          if (d.descs) {
+            for (const sub of d.descs) {
+              if (sub.data && sub.data.length > 0) {
+                return new Uint8Array(sub.data);
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore
   }
+  return undefined;
+}
+
+export async function demuxMp4Media(blob: Blob): Promise<DemuxedMp4Media | null> {
   const mime = (blob.type || '').toLowerCase();
   if (mime && !mime.includes('mp4') && !mime.includes('quicktime') && !mime.includes('m4v')) {
     return null;
   }
 
   try {
-    const arrayBuffer = await blob.arrayBuffer();
+    const arrayBuffer =
+      typeof blob.arrayBuffer === 'function'
+        ? await blob.arrayBuffer()
+        : await new Promise<ArrayBuffer>((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(fr.result as ArrayBuffer);
+            fr.onerror = () => reject(fr.error);
+            fr.readAsArrayBuffer(blob);
+          });
     if (arrayBuffer.byteLength < 64) return null;
 
-    const demuxed = await new Promise<DemuxedVideoTrack | null>((resolve) => {
-      const mp4file = createFile();
-      let resolved = false;
-      let targetTrack: any = null;
-      const samples: DemuxedSample[] = [];
-      let expectedSamples = 0;
+    const mp4file = createFile();
+    let videoInfo: any = null;
+    let audioInfo: any = null;
+    const videoSamples: DemuxedSample[] = [];
+    const audioSamples: DemuxedSample[] = [];
+    let failed = false;
 
-      const finish = (result: DemuxedVideoTrack | null) => {
-        if (resolved) return;
-        resolved = true;
-        resolve(result);
-      };
+    mp4file.onError = () => {
+      failed = true;
+    };
 
-      const timer = setTimeout(() => finish(null), 4000);
-
-      mp4file.onError = () => {
-        clearTimeout(timer);
-        finish(null);
-      };
-
-      mp4file.onReady = (info: any) => {
-        const vTrack = info?.videoTracks?.[0];
-        if (!vTrack || !vTrack.nb_samples) {
-          clearTimeout(timer);
-          finish(null);
-          return;
-        }
-        targetTrack = vTrack;
-        expectedSamples = vTrack.nb_samples;
-        mp4file.setExtractionOptions(vTrack.id, null, { nbSamples: expectedSamples });
+    mp4file.onReady = (info: any) => {
+      videoInfo = info?.videoTracks?.[0] ?? null;
+      audioInfo = info?.audioTracks?.[0] ?? null;
+      if (videoInfo && videoInfo.nb_samples > 0) {
+        mp4file.setExtractionOptions(videoInfo.id, 'video', { nbSamples: videoInfo.nb_samples });
+      }
+      if (audioInfo && audioInfo.nb_samples > 0) {
+        mp4file.setExtractionOptions(audioInfo.id, 'audio', { nbSamples: audioInfo.nb_samples });
+      }
+      if (videoInfo || audioInfo) {
         mp4file.start();
-      };
+      }
+    };
 
-      mp4file.onSamples = (_trackId: number, _user: unknown, chunkSamples: any[]) => {
-        if (!targetTrack) return;
-        const timescale = targetTrack.timescale || 90000;
+    mp4file.onSamples = (_trackId: number, user: unknown, chunkSamples: any[]) => {
+      if (user === 'video' && videoInfo) {
+        const ts = videoInfo.timescale || 90000;
         for (const s of chunkSamples) {
           const rawData = s.data instanceof Uint8Array ? s.data : new Uint8Array(s.data);
-          samples.push({
-            timestampUs: Math.round((s.cts * 1_000_000) / timescale),
-            durationUs: Math.max(1, Math.round((s.duration * 1_000_000) / timescale)),
+          videoSamples.push({
+            timestampUs: Math.round((s.cts * 1_000_000) / ts),
+            dtsUs: Math.round((s.dts * 1_000_000) / ts),
+            durationUs: Math.max(1, Math.round((s.duration * 1_000_000) / ts)),
             isKey: Boolean(s.is_sync),
             data: rawData,
           });
         }
-        if (samples.length >= expectedSamples) {
-          clearTimeout(timer);
-          const description = extractCodecDescription(mp4file, targetTrack.id);
-          finish({
-            codec: targetTrack.codec,
-            codedWidth: targetTrack.video?.width || targetTrack.track_width || 1280,
-            codedHeight: targetTrack.video?.height || targetTrack.track_height || 720,
-            description,
-            samples,
+      } else if (user === 'audio' && audioInfo) {
+        const ts = audioInfo.timescale || 48000;
+        for (const s of chunkSamples) {
+          const rawData = s.data instanceof Uint8Array ? s.data : new Uint8Array(s.data);
+          audioSamples.push({
+            timestampUs: Math.round((s.cts * 1_000_000) / ts),
+            dtsUs: Math.round((s.dts * 1_000_000) / ts),
+            durationUs: Math.max(1, Math.round((s.duration * 1_000_000) / ts)),
+            isKey: true,
+            data: rawData,
           });
         }
-      };
+      }
+    };
 
-      const buf: any = arrayBuffer.slice(0);
-      buf.fileStart = 0;
-      mp4file.appendBuffer(buf);
-      mp4file.flush();
-    });
+    const buf: any = arrayBuffer.slice(0);
+    buf.fileStart = 0;
+    mp4file.appendBuffer(buf);
+    mp4file.flush();
 
-    if (!demuxed || demuxed.samples.length === 0) return null;
+    if (failed || (!videoInfo && !audioInfo)) return null;
 
-    const support = await VideoDecoder.isConfigSupported({
-      codec: demuxed.codec,
-      codedWidth: demuxed.codedWidth,
-      codedHeight: demuxed.codedHeight,
-      description: demuxed.description,
-    });
-    if (!support.supported) return null;
+    const video: DemuxedVideoTrack | null =
+      videoInfo && videoSamples.length > 0
+        ? {
+            codec: videoInfo.codec,
+            codedWidth: videoInfo.video?.width || videoInfo.track_width || 1280,
+            codedHeight: videoInfo.video?.height || videoInfo.track_height || 720,
+            description: extractVideoDescription(mp4file, videoInfo.id),
+            samples: videoSamples,
+          }
+        : null;
 
-    return demuxed;
+    const audio: DemuxedAudioTrack | null =
+      audioInfo && audioSamples.length > 0
+        ? {
+            codec: audioInfo.codec,
+            sampleRate: audioInfo.audio?.sample_rate || 48000,
+            channelCount: audioInfo.audio?.channel_count || 2,
+            description: extractAudioDescription(mp4file, audioInfo.id),
+            samples: audioSamples,
+          }
+        : null;
+
+    if (!video && !audio) return null;
+    return { video, audio };
   } catch {
     return null;
   }
+}
+
+export async function demuxMp4VideoTrack(blob: Blob): Promise<DemuxedVideoTrack | null> {
+  if (typeof VideoDecoder === 'undefined' || typeof EncodedVideoChunk === 'undefined') {
+    return null;
+  }
+  const media = await demuxMp4Media(blob);
+  if (!media?.video) return null;
+  try {
+    const support = await VideoDecoder.isConfigSupported({
+      codec: media.video.codec,
+      codedWidth: media.video.codedWidth,
+      codedHeight: media.video.codedHeight,
+      description: media.video.description,
+    });
+    if (!support.supported) return null;
+  } catch {
+    return null;
+  }
+  return media.video;
 }
 
 export class SequentialVideoReader {
@@ -173,6 +247,7 @@ export class SequentialVideoReader {
       codedWidth: track.codedWidth,
       codedHeight: track.codedHeight,
       description: track.description,
+      hardwareAcceleration: 'prefer-hardware',
       optimizeForLatency: false,
     });
   }
@@ -185,7 +260,7 @@ export class SequentialVideoReader {
 
   private waitForOutput(): Promise<void> {
     return new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 40);
+      const timer = setTimeout(resolve, 25);
       this.waiters.push(() => {
         clearTimeout(timer);
         resolve();
@@ -193,12 +268,12 @@ export class SequentialVideoReader {
     });
   }
 
-  private feedBatch(count = 8) {
+  private feedBatch(count = 12) {
     let fed = 0;
     while (
       fed < count &&
       this.sampleIndex < this.track.samples.length &&
-      this.decoder.decodeQueueSize < 16 &&
+      this.decoder.decodeQueueSize < 24 &&
       !this.error &&
       !this.closed
     ) {
@@ -251,7 +326,7 @@ export class SequentialVideoReader {
         return this.currentFrame;
       }
 
-      this.feedBatch(8);
+      this.feedBatch(12);
       if (this.frameQueue.length === 0) {
         await this.waitForOutput();
       }
