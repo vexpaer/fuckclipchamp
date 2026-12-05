@@ -10,6 +10,43 @@ import {
   SequentialVideoReader,
 } from './fastVideoDecoder';
 
+export function convertWebmBufferToMkv(buffer: ArrayBuffer): Uint8Array {
+  const src = new Uint8Array(buffer);
+  const limit = Math.min(src.length - 7, 64);
+  let docTypeIdx = -1;
+  for (let i = 4; i < limit; i++) {
+    if (
+      src[i] === 0x42 &&
+      src[i + 1] === 0x82 &&
+      src[i + 2] === 0x84 &&
+      src[i + 3] === 0x77 &&
+      src[i + 4] === 0x65 &&
+      src[i + 5] === 0x62 &&
+      src[i + 6] === 0x6d
+    ) {
+      docTypeIdx = i;
+      break;
+    }
+  }
+  if (docTypeIdx === -1 || src[0] !== 0x1a || src[1] !== 0x45 || src[2] !== 0xdf || src[3] !== 0xa3) {
+    return src;
+  }
+
+  const out = new Uint8Array(src.length + 4);
+  out.set(src.subarray(0, docTypeIdx), 0);
+  const matroska = [0x42, 0x82, 0x88, 0x6d, 0x61, 0x74, 0x72, 0x6f, 0x73, 0x6b, 0x61];
+  out.set(matroska, docTypeIdx);
+  out.set(src.subarray(docTypeIdx + 7), docTypeIdx + 11);
+
+  if ((out[4] & 0x80) !== 0) {
+    const oldSize = out[4] & 0x7f;
+    if (oldSize + 4 < 127) {
+      out[4] = 0x80 | (oldSize + 4);
+    }
+  }
+  return out;
+}
+
 export function supportsWebCodecs(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -95,7 +132,7 @@ export function tryFastRemuxMp4(
   demuxedMedia: Map<string, DemuxedMp4Media>,
   options: ExportOptions
 ): Blob | null {
-  if (options.format !== 'mp4') return null;
+  if (options.format !== 'mp4' && options.format !== 'mov') return null;
 
   const trackMap = new Map(project.tracks.map((t) => [t.id, t]));
   const visibleClips = project.clips.filter((c) => {
@@ -248,7 +285,7 @@ export function tryFastRemuxMp4(
 
     muxer.finalize();
     if (target.buffer.byteLength < 128) return null;
-    return new Blob([target.buffer], { type: 'video/mp4' });
+    return new Blob([target.buffer], { type: options.format === 'mov' ? 'video/quicktime' : 'video/mp4' });
   } catch {
     return null;
   }
@@ -392,7 +429,7 @@ async function exportWithWebCodecs(
   });
 
   const audioBuffer = await renderOfflineAudio(project, mediaBlobs, 48000);
-  const isMp4 = options.format === 'mp4';
+  const isMp4 = options.format === 'mp4' || options.format === 'mov';
   const audioCodec = isMp4 ? 'mp4a.40.2' : 'opus';
 
   let includeAudio = false;
@@ -714,10 +751,16 @@ async function exportWithWebCodecs(
 
   if (mp4Muxer) {
     mp4Muxer.finalize();
-    return new Blob([mp4Target.buffer], { type: 'video/mp4' });
+    return new Blob([mp4Target.buffer], {
+      type: options.format === 'mov' ? 'video/quicktime' : 'video/mp4',
+    });
   }
   if (webmMuxer) {
     webmMuxer.finalize();
+    if (options.format === 'mkv') {
+      const mkvBytes = convertWebmBufferToMkv(webmTarget.buffer);
+      return new Blob([mkvBytes as unknown as BlobPart], { type: 'video/x-matroska' });
+    }
     return new Blob([webmTarget.buffer], { type: 'video/webm' });
   }
   throw new Error('Muxer failed to initialize');
@@ -762,7 +805,7 @@ async function exportWithMediaRecorder(
   }
 
   const mimeCandidates =
-    options.format === 'mp4'
+    (options.format === 'mp4' || options.format === 'mov')
       ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
       : ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const mimeType =

@@ -128,11 +128,13 @@ export const ExportModal: React.FC = () => {
                 disabled={exporting}
                 value={options.format}
                 onChange={(e) =>
-                  setOptions({ ...options, format: e.target.value as 'mp4' | 'webm' })
+                  setOptions({ ...options, format: e.target.value as ExportOptions['format'] })
                 }
                 className="w-full bg-studio-bg border border-studio-border rounded-lg px-3 py-2 text-white"
               >
                 <option value="mp4">MP4 (H.264 + AAC)</option>
+                <option value="mkv">MKV (Matroska VP9 + Opus)</option>
+                <option value="mov">MOV (QuickTime H.264 + AAC)</option>
                 <option value="webm">WebM (VP9 + Opus)</option>
               </select>
             </div>
@@ -270,4 +272,3 @@ export const ExportModal: React.FC = () => {
     </div>
   );
 };
-EOF

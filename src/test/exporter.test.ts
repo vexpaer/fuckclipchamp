@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { demuxMp4Media } from '../engine/fastVideoDecoder';
-import { tryFastRemuxMp4 } from '../engine/exporter';
+import { convertWebmBufferToMkv, tryFastRemuxMp4 } from '../engine/exporter';
+import { Muxer as WebmMuxer, ArrayBufferTarget as WebmTarget } from 'webm-muxer';
 import {
   DEFAULT_FILTER,
   DEFAULT_TRANSFORM,
@@ -119,5 +120,23 @@ describe('fast MP4 stream-copy remux', () => {
 
     const outDemux = await demuxMp4Media(result!);
     expect(outDemux?.video?.samples.length).toBe(4);
+  });
+});
+
+describe('MKV Matroska container conversion', () => {
+  it('patches EBML DocType from webm to matroska cleanly', () => {
+    const target = new WebmTarget();
+    const muxer = new WebmMuxer({
+      target,
+      video: { codec: 'V_VP9', width: 320, height: 180, frameRate: 30 },
+    });
+    muxer.addVideoChunkRaw(new Uint8Array([0x82, 0x49, 0x83, 0x42, 0x00]), 'key', 0);
+    muxer.finalize();
+
+    const mkv = convertWebmBufferToMkv(target.buffer);
+    const headerAscii = new TextDecoder().decode(mkv.subarray(0, 64));
+    expect(headerAscii).toContain('matroska');
+    expect(headerAscii).not.toContain('webm');
+    expect(mkv.byteLength).toBe(target.buffer.byteLength + 4);
   });
 });
